@@ -40,7 +40,7 @@
             <span class="rail-item-text">Profile</span>
         </a>
 
-        @if (Laravel\Jetstream\Jetstream::hasApiFeatures())
+        @if (Laravel\Jetstream\Jetstream::hasApiFeatures() && App\Support\ApiTokenAccess::allows(Auth::user()))
             <a href="{{ route('api-tokens.index') }}"
                class="rail-item {{ request()->routeIs('api-tokens.index') ? 'is-current' : '' }}">
                 <span class="rail-item-text">API tokens</span>

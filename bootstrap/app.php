@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\ApiTokensForAdministrators;
 use App\Http\Middleware\RefuseApiTokensOnPages;
 use App\Http\Middleware\RefuseLocalSignInWhileSso;
 use App\Http\Middleware\SecurityHeaders;
@@ -29,7 +30,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // API tokens never reach a page or a Livewire action (R2-1 / S-07): on the whole web group, so
         // /livewire/update is covered too.
-        $middleware->web(append: [RefuseApiTokensOnPages::class, RefuseLocalSignInWhileSso::class]);
+        $middleware->web(append: [RefuseApiTokensOnPages::class, RefuseLocalSignInWhileSso::class, ApiTokensForAdministrators::class]);
 
         // Laravel's StartSession, except that a route marked QuietSession skips writing an unchanged session back
         // (EA-9 / R2-9: the editor's sync poll no longer takes SQLite's write lock for its session on every call).

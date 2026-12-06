@@ -37,7 +37,7 @@
             $links[] = ['rule' => true];
         }
         $links[] = ['label' => 'Profile', 'href' => route('profile.show'), 'current' => request()->routeIs('profile.show')];
-        if (Laravel\Jetstream\Jetstream::hasApiFeatures()) {
+        if (Laravel\Jetstream\Jetstream::hasApiFeatures() && App\Support\ApiTokenAccess::allows($user)) {
             $links[] = ['label' => 'API tokens', 'href' => route('api-tokens.index'), 'current' => request()->routeIs('api-tokens.index')];
         }
         $account = [
