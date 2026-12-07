@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\ApiTokensForAdministrators;
+use App\Http\Middleware\FollowBusinessContext;
 use App\Http\Middleware\RefuseApiTokensOnPages;
 use App\Http\Middleware\RefuseLocalSignInWhileSso;
 use App\Http\Middleware\SecurityHeaders;
@@ -30,7 +31,13 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // API tokens never reach a page or a Livewire action (R2-1 / S-07): on the whole web group, so
         // /livewire/update is covered too.
-        $middleware->web(append: [RefuseApiTokensOnPages::class, RefuseLocalSignInWhileSso::class, ApiTokensForAdministrators::class]);
+        //
+        // R-81, last: a signed-in person's companies follow InfoDot during the session (off unless DOTCONNECT_ENABLED;
+        // it does nothing for a guest). In the web group, so it runs after the session has started and before every
+        // route's own middleware and Livewire's persistent ones: EnsureCompanyEntitled (routes/web.php, Jetstream's
+        // pages, Livewire updates) then reads a workspace the person still has. After the token refusal, so a request
+        // carrying an API token is turned away before InfoDot is asked anything.
+        $middleware->web(append: [RefuseApiTokensOnPages::class, RefuseLocalSignInWhileSso::class, ApiTokensForAdministrators::class, FollowBusinessContext::class]);
 
         // Laravel's StartSession, except that a route marked QuietSession skips writing an unchanged session back
         // (EA-9 / R2-9: the editor's sync poll no longer takes SQLite's write lock for its session on every call).
