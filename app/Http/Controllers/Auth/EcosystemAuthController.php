@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Auth;
 
+use App\Actions\Ecosystem\FollowInfoDotContext;
 use App\Actions\Ecosystem\ProvisionUserFromInfoDot;
 use App\Actions\Ecosystem\SyncTeamsFromInfoDot;
 use App\Exceptions\ClaimRequired;
@@ -12,11 +13,13 @@ use App\Services\InfoDot\IdentityClient;
 use App\Services\InfoDot\InfoDotUnavailable;
 use App\Support\CentralSignIn;
 use App\Support\EntitlementRefusal;
+use Dot\Connect\Exceptions\ConnectUnavailable;
 use Dot\SsoClient\Support\ClaimService;
 use Dot\SsoClient\Support\Sso;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 use Laravel\Sanctum\PersonalAccessToken;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -49,6 +52,8 @@ class EcosystemAuthController extends Controller
 
             Sso::log('legacy_handover_declined', [], 'info');
 
+            $this->followActiveCompany($request);
+
             return redirect()->to(route('dotsso.login'), 303);
         }
 
@@ -60,6 +65,29 @@ class EcosystemAuthController extends Controller
             return app()->call([$this, 'redeem'], ['request' => $request]);
         } catch (HttpExceptionInterface $e) {
             return $this->refused($e->getStatusCode() === 503);
+        }
+    }
+
+    /**
+     * Someone who is already signed in here and opens Dot.docs from InfoDot skips the central sign-in (it sends them
+     * straight on), so the step that puts them in the business they are working in never runs and they would stay
+     * in whichever company they last used here. Opening the platform from InfoDot is the person asking for that
+     * business, so it is followed now, exactly as at sign-in. Only InfoDot's own launch page may cause it: a form
+     * on another site must not be able to move a person between their companies. If InfoDot cannot be asked they
+     * carry on where they were.
+     */
+    private function followActiveCompany(Request $request): void
+    {
+        $user = $request->user();
+
+        if (! $user instanceof User || ! $this->postedFromInfoDot($request)) {
+            return;
+        }
+
+        try {
+            app(FollowInfoDotContext::class)($user, atSignIn: true);
+        } catch (ConnectUnavailable $e) {
+            Log::warning('Dot Connect: the business context could not be read on arrival from InfoDot.', ['reason' => $e->reason]);
         }
     }
 
