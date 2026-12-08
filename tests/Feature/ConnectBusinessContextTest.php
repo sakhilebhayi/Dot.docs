@@ -599,6 +599,51 @@ class ConnectBusinessContextTest extends TestCase
         $this->assertSame($acme->id, $this->user->fresh()->current_team_id);
     }
 
+    // ---- arriving from InfoDot while already signed in here ----------------------------------------
+
+    /** InfoDot's launch page posting its hand-over form here, as a browser does it. */
+    private function arriveFromInfoDot(array $headers = ['Origin' => 'https://infodot.test']): TestResponse
+    {
+        config(['dotsso.enabled' => true, 'dotsso.allow_local_login' => false]);
+
+        return $this->actingAs($this->user->fresh())->post('/auth/ecosystem', ['token' => 'not-read'], $headers);
+    }
+
+    public function test_someone_already_signed_in_who_opens_docs_from_infodot_lands_in_the_company_they_are_working_in(): void
+    {
+        $acme = $this->memberOf(self::ACME, 'Acme');
+        $globex = $this->memberOf(self::GLOBEX, 'Globex', 'admin');
+        $this->user->switchTeam($acme);
+        $this->infodotSays([$this->company(self::ACME, 'Acme', 'editor'), $this->company(self::GLOBEX, 'Globex', 'admin')], self::GLOBEX);
+
+        $this->arriveFromInfoDot()->assertRedirect(route('dotsso.login'));
+
+        $this->assertSame($globex->id, $this->user->fresh()->current_team_id);
+    }
+
+    public function test_a_form_posted_from_another_site_never_moves_a_signed_in_person_to_another_company(): void
+    {
+        $acme = $this->memberOf(self::ACME, 'Acme');
+        $this->memberOf(self::GLOBEX, 'Globex', 'admin');
+        $this->user->switchTeam($acme);
+        $this->infodotSays([$this->company(self::ACME, 'Acme', 'editor'), $this->company(self::GLOBEX, 'Globex', 'admin')], self::GLOBEX);
+
+        $this->arriveFromInfoDot(['Origin' => 'https://elsewhere.test'])->assertRedirect(route('dotsso.login'));
+
+        $this->assertSame($acme->id, $this->user->fresh()->current_team_id);
+    }
+
+    public function test_an_arrival_from_infodot_still_opens_docs_when_infodot_cannot_be_asked(): void
+    {
+        $acme = $this->memberOf(self::ACME, 'Acme');
+        $this->user->switchTeam($acme);
+        $this->hub->down = true;
+
+        $this->arriveFromInfoDot()->assertRedirect(route('dotsso.login'));
+
+        $this->assertSame($acme->id, $this->user->fresh()->current_team_id);
+    }
+
     public function test_sign_in_still_completes_when_infodot_cannot_be_asked(): void
     {
         $team = $this->memberOf(self::ACME, 'Acme');
