@@ -6,6 +6,7 @@ use App\Audit\AuditLogger;
 use App\Brand\Brand;
 use App\Files\FilesService;
 use App\Models\BrandKit;
+use App\Models\DocsInfoDotWork;
 use App\Models\Document;
 use App\Models\Files\Obj;
 use App\Models\Tag;
@@ -380,14 +381,50 @@ class DocumentSettings extends Component
         $this->redirect(route('documents.index'));
     }
 
+    /**
+     * Mark the document final (actionable workflows W2): its content is agreed. A document made for an InfoDot process
+     * step ticks that step; any document can be marked. It stays editable.
+     */
+    public function markFinal(): void
+    {
+        $this->authorize('update', $this->document);
+
+        if ($this->document->review_state !== 'final') {
+            $this->document->forceFill(['review_state' => 'final', 'finalised_by' => $this->actor()->id, 'finalised_at' => now()])->save();
+            app(AuditLogger::class)->record('document.finalised', $this->document);
+        }
+
+        session()->flash('status', 'Marked final.');
+        $this->redirect(route('documents.settings', $this->document->uuid), navigate: true);
+    }
+
+    /** Put a final document back to draft: a step it ticked in InfoDot is opened again. */
+    public function markDraft(): void
+    {
+        $this->authorize('update', $this->document);
+
+        if ($this->document->review_state === 'final') {
+            $this->document->forceFill(['review_state' => 'draft', 'finalised_by' => null, 'finalised_at' => null])->save();
+            app(AuditLogger::class)->record('document.reopened', $this->document);
+        }
+
+        session()->flash('status', 'Back to draft.');
+        $this->redirect(route('documents.settings', $this->document->uuid), navigate: true);
+    }
+
     public function render(): View
     {
         $kit = $this->companyKit();
+        $finalisedBy = $this->document->review_state === 'final' && $this->document->finalised_by !== null
+            ? User::whereKey($this->document->finalised_by)->value('name')
+            : null;
 
         return view('livewire.documents.document-settings', [
             // Only what the page shows: the kit's name, never the whole record.
             'brandName' => $kit?->name,
             'usesBrand' => $kit !== null && $this->usesBrand(),
+            'finalisedBy' => is_string($finalisedBy) ? $finalisedBy : null,
+            'processStep' => DocsInfoDotWork::where('document_id', $this->document->id)->first(['context']),
         ])
             ->layout('layouts.app')
             ->title('Settings for '.$this->document->title);

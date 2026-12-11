@@ -3,6 +3,7 @@
 namespace App\Observers;
 
 use App\Files\FilesService;
+use App\Models\DocsInfoDotWork;
 use App\Models\Document;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -25,12 +26,19 @@ class DocumentObserver
     public function updated(Document $document): void
     {
         $this->bustDocumentCache($document);
+
+        // A document made for an InfoDot process step tells InfoDot when it is marked final or back to draft, and the
+        // first time it is saved after being made (started). Other saves change nothing there, so they say nothing.
+        if ($document->wasChanged('review_state') || ($document->wasChanged('version') && (int) $document->getOriginal('version') === 1)) {
+            DocsInfoDotWork::reportFor($document->id);
+        }
     }
 
     public function deleted(Document $document): void
     {
         $this->bustDocumentCache($document);
         $this->freeSlug($document);
+        DocsInfoDotWork::reportFor($document->id);
     }
 
     /**
@@ -46,6 +54,7 @@ class DocumentObserver
     public function restored(Document $document): void
     {
         $this->bustDocumentCache($document);
+        DocsInfoDotWork::reportFor($document->id);
 
         if ($document->node()->exists()) {
             return;
