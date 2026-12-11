@@ -7,7 +7,9 @@ use App\Models\DocumentTemplate;
 use App\Support\SignedIn;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
@@ -19,13 +21,38 @@ class TemplateGallery extends Component
 
     public string $activeCategory = 'all';
 
+    /** The built-in template a link asked for (?template=meeting-notes), shown first. */
+    #[Locked]
+    public ?int $suggestedId = null;
+
     /**
      * The navigator rail links to /documents?gallery=1, so the gallery has to
      * be open on arrival - server-side, not after a JavaScript round trip.
+     *
+     * An InfoDot process step links to /documents?gallery=1&template=<name>,
+     * the built-in template's name as a slug (built-in names are what the
+     * seeders key on, so they are the same in every copy of the database,
+     * where ids are not). Only a built-in template can be named this way; an
+     * unknown name opens the gallery as usual. Nothing is created until the
+     * person presses Use it.
      */
     public function mount(): void
     {
         $this->show = request()->boolean('gallery');
+
+        $name = request()->query('template');
+        if (is_string($name) && $name !== '') {
+            $this->suggestedId = DocumentTemplate::query()->where('is_global', true)->get(['id', 'name'])
+                ->first(fn (DocumentTemplate $template) => Str::slug($template->name) === $name)?->id;
+            $this->show = $this->show || $this->suggestedId !== null;
+        }
+    }
+
+    #[Computed]
+    public function suggested(): ?DocumentTemplate
+    {
+        return $this->suggestedId === null ? null
+            : DocumentTemplate::query()->where('is_global', true)->whereKey($this->suggestedId)->first();
     }
 
     #[On('open')]
