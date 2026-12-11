@@ -2,7 +2,7 @@
     <div class="page-head">
         <div>
             <h1 class="page-title">Document settings</h1>
-            <p class="page-lede">Naming, filing, page setup and ownership for {{ $document->title }}.</p>
+            <p class="page-lede">Status, naming, filing, page setup and ownership for {{ $document->title }}.</p>
         </div>
         <a href="{{ route('documents.edit', $document->uuid) }}" class="btn">Back to the editor</a>
     </div>
@@ -13,6 +13,42 @@
             {{ session('status') }}
         </p>
     @endif
+
+    <section class="panel" aria-labelledby="set-status">
+        <div class="panel-head">
+            <h2 class="section-title" id="set-status">Status</h2>
+            @if ($document->review_state === 'final')
+                <x-shell.status-word tone="good" word="Final" />
+            @else
+                <x-shell.status-word tone="idle" word="Draft" />
+            @endif
+        </div>
+        <div class="panel-body stack">
+            @if ($document->review_state === 'final')
+                <p class="list-sub">
+                    Marked final{{ $finalisedBy ? ' by '.$finalisedBy : '' }}{{ $document->finalised_at ? ' on '.$document->finalised_at->format('j F Y') : '' }}.
+                    It can still be edited; put it back to draft if it needs more work.
+                </p>
+            @else
+                <p class="list-sub">Mark it final when the content is agreed and ready to use.</p>
+            @endif
+
+            @if ($processStep)
+                <p class="list-sub">
+                    This document is a step of a business process in InfoDot{{ $processStep->context ? ': '.$processStep->context : '' }}.
+                    Marking it final ticks that step there.
+                </p>
+            @endif
+
+            <div>
+                @if ($document->review_state === 'final')
+                    <button type="button" class="btn" wire:click="markDraft" wire:loading.attr="disabled">Back to draft</button>
+                @else
+                    <button type="button" class="btn btn-primary" wire:click="markFinal" wire:loading.attr="disabled">Mark as final</button>
+                @endif
+            </div>
+        </div>
+    </section>
 
     <section class="panel" aria-labelledby="set-general">
         <div class="panel-head">

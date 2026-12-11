@@ -57,6 +57,7 @@ class Document extends Model
         'page_setup' => 'array',
         'variables' => 'array',
         'health_checked_at' => 'datetime',
+        'finalised_at' => 'datetime',
     ];
 
     /**

@@ -12,9 +12,11 @@ use App\Observers\DocumentObserver;
 use App\Observers\InfoDotResourceObserver;
 use App\Policies\ObjPolicy;
 use App\Search\FullTextIndex;
+use App\Services\InfoDot\DocsWorkReceiver;
 use App\Services\SyncMetrics;
 use App\Support\EssentialCron;
 use App\Support\ShellContext;
+use Dot\Connect\Contracts\WorkReceiver;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -36,6 +38,8 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        // Actionable workflows W2: InfoDot process steps done here become documents (work contract 0.4.2).
+        $this->app->bind(WorkReceiver::class, DocsWorkReceiver::class);
         // One resolution of "which document is this page about" per request,
         // shared by the status line, the navigator rail and the dock.
         $this->app->scoped(ShellContext::class);
