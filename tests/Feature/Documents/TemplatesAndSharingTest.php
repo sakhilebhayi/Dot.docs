@@ -13,6 +13,7 @@ use Database\Seeders\DocumentStyleSeeder;
 use Database\Seeders\StarterTemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -75,6 +76,42 @@ class TemplatesAndSharingTest extends TestCase
         $doc = Document::where('owner_id', $user->id)->firstOrFail();
         $this->assertSame('executive', $doc->style_key);
         $this->assertSame($t->content_json['content'][0]['type'], $doc->content_json['content'][0]['type']);
+    }
+
+    public function test_a_link_naming_a_built_in_template_opens_the_gallery_with_it_first(): void
+    {
+        $this->seed([DocumentStyleSeeder::class, StarterTemplateSeeder::class]);
+        $user = User::factory()->withPersonalTeam()->create();
+        $memo = DocumentTemplate::where('name', 'Board memorandum')->firstOrFail();
+
+        Livewire::withQueryParams(['template' => 'board-memorandum'])->actingAs($user)->test(TemplateGallery::class)
+            ->assertSet('show', true)
+            ->assertSet('suggestedId', $memo->id)
+            ->assertSee('Suggested for the process step you came from.');
+
+        // Nothing is made until the person presses Use it.
+        $this->assertSame(0, Document::count());
+    }
+
+    public function test_a_link_cannot_name_a_companys_own_template_or_an_unknown_one(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        DocumentTemplate::create(['name' => 'Private plan', 'category' => 'general', 'content' => '<p>x</p>', 'is_global' => false, 'team_id' => $user->currentTeam->id, 'created_by' => $user->id]);
+
+        foreach (['private-plan', 'no-such-template'] as $name) {
+            Livewire::withQueryParams(['template' => $name])->actingAs($user)->test(TemplateGallery::class)
+                ->assertSet('show', false)
+                ->assertSet('suggestedId', null)
+                ->assertDontSee('Suggested for the process step');
+        }
+    }
+
+    public function test_the_suggested_template_cannot_be_changed_from_the_browser(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+
+        $this->expectException(CannotUpdateLockedPropertyException::class);
+        Livewire::actingAs($user)->test(TemplateGallery::class)->set('suggestedId', 1);
     }
 
     public function test_using_the_production_template_carries_its_page_setup_and_numbers_its_headings(): void

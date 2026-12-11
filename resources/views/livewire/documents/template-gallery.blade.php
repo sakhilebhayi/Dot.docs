@@ -17,6 +17,21 @@
                 </div>
 
                 <div class="sheet-body u-p-0">
+                    @if ($this->suggested)
+                        <ul class="list" aria-label="Suggested for your process step">
+                            <li class="list-row">
+                                <span class="list-key">
+                                    {{ $this->suggested->name }}
+                                    <span class="list-sub">Suggested for the process step you came from.</span>
+                                </span>
+                                <span class="list-val">{{ ucfirst($this->suggested->category) }}</span>
+                                <button type="button" class="btn btn-sm btn-primary"
+                                        wire:click="useTemplate({{ $this->suggested->id }})" wire:loading.attr="disabled">
+                                    Use it
+                                </button>
+                            </li>
+                        </ul>
+                    @endif
                     @if ($this->templates->isEmpty())
                         <div class="empty">
                             <p class="empty-line">Nothing filed under {{ $activeCategory }} yet.</p>
