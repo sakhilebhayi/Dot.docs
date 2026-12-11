@@ -36,6 +36,9 @@ export default defineConfig({
         reuseExistingServer: false,
         timeout: 60_000,
         env: { ...appEnv(), PHP_CLI_SERVER_WORKERS: '4' },
+        // Since Laravel 13.46 `artisan serve` puts its PHP workers in their own process group and stops them only when it is
+        // signalled. Playwright's default SIGKILL would leave them running and holding the output pipe, so the suite never ends.
+        gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
     },
     projects: [
         { name: 'desktop-chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } }, testIgnore: /phone\.spec\.ts/ },

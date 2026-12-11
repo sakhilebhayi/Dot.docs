@@ -76,6 +76,8 @@ Schedule::call(fn () => DB::table('document_presences')->where('last_seen_at', '
 // R2-5 / P-02: old automatic versions thinned (config docs.versions); after the nightly backup, so the last copy
 // before a thinning still has them.
 Schedule::command('documents:thin-versions')->dailyAt('03:20')->onOneServer();
+// Digital office, O5: access requests, open comments and ending share links, sent to each company's InfoDot office every hour.
+Schedule::command('docs:report-activity')->hourlyAt(35)->withoutOverlapping(30)->onOneServer();
 
 // R2-5 / P-12: view records older than a year go (config docs.audit). Only `document.viewed`: every other audit row is
 // kept. A query, not the model: AuditLog refuses deletes so that nothing in the app can quietly change the record.
