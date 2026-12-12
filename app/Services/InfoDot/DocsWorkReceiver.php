@@ -48,7 +48,6 @@ class DocsWorkReceiver implements WorkReceiver
         private FollowInfoDotContext $follow,
         private DocumentStore $documents,
         private FilesService $files,
-        private CompanyVariables $companyVariables,
     ) {}
 
     public function create(WorkOrder $order, Pass $pass): WorkReceipt
@@ -94,23 +93,17 @@ class DocsWorkReceiver implements WorkReceiver
 
         $json = $template?->contentJson() ?? self::blank($order);
 
-        // A template's company details (W3) are filled from the business's own profile, read before the transaction
-        // so no InfoDot call holds it open. InfoDot unreachable: the details stay as visible placeholders.
-        $variables = $template !== null
-            ? CompanyVariables::fill(null, CompanyVariables::usedBy($this->companyVariables->for($owner, $team)['values'], $json))
-            : [];
-
+        // A template's company details (W3) are NOT filled here: the owner's rule is that they are filled only after the
+        // person has seen them, and nobody sees this document being made. They stay as visible {{key}} placeholders,
+        // as on Dot.Sheet's step path.
         try {
-            $work = DB::transaction(function () use ($order, $team, $owner, $template, $json, $variables) {
+            $work = DB::transaction(function () use ($order, $team, $owner, $template, $json) {
                 $attrs = ['team_id' => $team->id];
                 if ($template !== null) {
                     $attrs['style_key'] = $template->style_key ?: 'report';
                     if (is_array($template->page_setup) && $template->page_setup !== []) {
                         $attrs['page_setup'] = $template->page_setup;
                     }
-                }
-                if ($variables !== []) {
-                    $attrs['variables'] = $variables;
                 }
 
                 $document = $this->documents->create($owner, Str::limit($order->title, 255, ''), $json, $attrs, $this->files->root($team));

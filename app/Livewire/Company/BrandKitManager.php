@@ -18,6 +18,7 @@ use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
 
@@ -70,11 +71,12 @@ class BrandKitManager extends Component
     public int $teamId = 0;
 
     /**
-     * The InfoDot logo "Use these details" fetched, checked and stored under this company's brand folder, shown in the
-     * preview and only pointed at by the kit when the person saves. Null when none is staged.
+     * The pending logo ($logo) is the one "Use these details" fetched from InfoDot. It waits in Livewire's temporary
+     * upload storage exactly as an upload does (cleared there after a day if never saved), and Save stores it the
+     * same way. An upload of the person's own clears the flag.
      */
     #[Locked]
-    public ?string $stagedLogoPath = null;
+    public bool $logoFromInfoDot = false;
 
     /**
      * The fields "Use these details" filled, named in the audit row when the brand is saved. Names only, never values.
@@ -175,10 +177,7 @@ class BrandKitManager extends Component
             $path = 'brand/'.$team->id.'/logo-'.Str::random(16).'.'.$this->logo->extension();
             Storage::disk(Brand::LOGO_DISK)->put($path, (string) file_get_contents($this->logo->getRealPath()));
             $kit->logo_path = $path;
-        } elseif ($this->stagedLogo() !== null && Brand::logoPath($kit) === null) {
-            // The logo the person saw in the preview. Never over a logo the kit already has.
-            $kit->logo_path = $this->stagedLogo();
-            $logoFromInfoDot = true;
+            $logoFromInfoDot = $this->logoFromInfoDot;
         }
 
         $kit->fill([
@@ -206,35 +205,13 @@ class BrandKitManager extends Component
             $this->hasLogo = true;
         }
 
-        if ($logoFromInfoDot) {
-            $this->stagedLogoPath = null;
-        } else {
-            $this->discardStagedLogo();
-        }
+        $this->logoFromInfoDot = false;
 
         $fromInfoDot = array_values(array_unique(array_merge($this->filledFromInfoDot, $logoFromInfoDot ? ['logo'] : [])));
         app(AuditLogger::class)->record('brand.updated', $kit, $fromInfoDot !== [] ? ['from_infodot' => $fromInfoDot] : []);
         $this->filledFromInfoDot = [];
         $this->hasLogo = Brand::logoPath($kit) !== null;
         $this->notice = 'Saved. Documents that use the company brand show it now; new documents use it from the start.';
-    }
-
-    /** The staged InfoDot logo's path, only while it is a file in this company's own brand folder. */
-    private function stagedLogo(): ?string
-    {
-        $path = $this->stagedLogoPath;
-
-        return $path !== null && str_starts_with($path, 'brand/'.$this->teamId.'/') && ! str_contains($path, '..')
-            && Storage::disk(Brand::LOGO_DISK)->exists($path) ? $path : null;
-    }
-
-    /** A staged logo that will not be used (an upload or another fetch replaced it, or the kit has one): its file goes. */
-    private function discardStagedLogo(): void
-    {
-        if ($this->stagedLogo() !== null) {
-            Storage::disk(Brand::LOGO_DISK)->delete((string) $this->stagedLogo());
-        }
-        $this->stagedLogoPath = null;
     }
 
     /**
@@ -275,7 +252,7 @@ class BrandKitManager extends Component
             }
         }
 
-        $logo = ($card['has_logo'] ?? false) === true && ! $this->hasLogo && $this->logo === null && $this->stagedLogoPath === null;
+        $logo = ($card['has_logo'] ?? false) === true && ! $this->hasLogo && $this->logo === null;
 
         return [
             'values' => $values,
@@ -301,10 +278,12 @@ class BrandKitManager extends Component
             $user = auth()->user();
             $fetched = app(CompanyCard::class)->logo($user, $this->team());
             if ($fetched !== null) {
-                $this->discardStagedLogo();
-                $path = 'brand/'.$this->teamId.'/logo-'.Str::random(16).'.'.$fetched['extension'];
-                Storage::disk(Brand::LOGO_DISK)->put($path, $fetched['bytes']);
-                $this->stagedLogoPath = $path;
+                // Into Livewire's temporary upload storage, named the way its upload endpoint names a file, so the
+                // preview, Save's validation and Save's storing are the upload path's own.
+                $name = Str::random(30).'-meta'.str_replace('/', '_', base64_encode('infodot-logo.'.$fetched['extension'])).'-.'.$fetched['extension'];
+                FileUploadConfiguration::storage()->put(FileUploadConfiguration::path($name, false), $fetched['bytes']);
+                $this->logo = TemporaryUploadedFile::createFromLivewire($name);
+                $this->logoFromInfoDot = true;
             } else {
                 $logoMissed = true;
             }
@@ -318,20 +297,6 @@ class BrandKitManager extends Component
             default => 'Filled from your InfoDot business profile. Check the details and the preview, then save the brand.'
                 .($logoMissed ? ' The logo could not be fetched, so upload it here instead.' : ''),
         };
-    }
-
-    /** The staged logo as a data: URI for the preview (the CSP allows data: images), or null. */
-    private function stagedLogoData(): ?string
-    {
-        $path = $this->stagedLogo();
-        if ($path === null) {
-            return null;
-        }
-
-        $bytes = (string) Storage::disk(Brand::LOGO_DISK)->get($path);
-        $type = (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes);
-
-        return isset(CompanyCard::LOGO_TYPES[$type]) ? 'data:'.$type.';base64,'.base64_encode($bytes) : null;
     }
 
     /** A value this page would accept for the field, or null. A website without a scheme gets https://. */
@@ -363,7 +328,6 @@ class BrandKitManager extends Component
             $kit->forceFill(['logo_path' => null])->save();
             app(AuditLogger::class)->record('brand.updated', $kit, ['logo' => 'removed']);
         }
-        $this->discardStagedLogo();
         $this->hasLogo = false;
         $this->notice = 'Logo removed.';
     }
@@ -395,8 +359,8 @@ class BrandKitManager extends Component
             throw $e;
         }
 
-        // The person chose their own file: the staged InfoDot logo is no longer wanted.
-        $this->discardStagedLogo();
+        // The person chose their own file.
+        $this->logoFromInfoDot = false;
     }
 
     public function render(): View
@@ -410,7 +374,7 @@ class BrandKitManager extends Component
                 'address' => $this->address, 'phone' => $this->phone, 'email' => $this->email,
                 'website' => $this->website, 'registration' => $this->registration, 'vat' => $this->vat,
             ]),
-            'stagedLogoData' => $this->stagedLogoData(),
+            'logoIsFromInfoDot' => $this->logoFromInfoDot && $this->logo instanceof TemporaryUploadedFile,
             // Only validated values reach the preview's inline styles: what is typed is not trusted until saved.
             'previewHeading' => Brand::isColour($this->headingColour) ? $this->headingColour : '#1f2023',
             'previewAccent' => Brand::isColour($this->accentColour) ? $this->accentColour : '#8a6d05',

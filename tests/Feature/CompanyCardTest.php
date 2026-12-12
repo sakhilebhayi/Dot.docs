@@ -27,6 +27,8 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -280,7 +282,7 @@ class CompanyCardTest extends TestCase
             ->assertSet('phone', '021 000 0000')
             ->assertSet('address', '12 Long Street, Cape Town')
             ->assertSet('vat', '4123456789')
-            ->assertSee('data:image/png;base64,', false)
+            ->assertSet('logoFromInfoDot', true)
             ->assertSee('The logo from your InfoDot profile is in the preview.')
             ->call('save')
             ->assertHasNoErrors();
@@ -321,7 +323,7 @@ class CompanyCardTest extends TestCase
     {
         Livewire::actingAs($this->owner)->test(BrandKitManager::class)
             ->call('useInfoDotDetails')
-            ->assertSet('stagedLogoPath', null)
+            ->assertSet('logo', null)
             ->assertSee('The logo could not be fetched, so upload it here instead.')
             ->call('save')
             ->assertHasNoErrors();
@@ -330,21 +332,38 @@ class CompanyCardTest extends TestCase
         $this->assertSame('12 Long Street, Cape Town', BrandKit::sole()->contact['address']);
     }
 
-    public function test_an_upload_replaces_a_staged_logo_and_its_file_goes(): void
+    public function test_a_fetched_logo_waits_in_temporary_upload_storage_and_never_reaches_the_brand_folder_unsaved(): void
     {
         $this->logo = fn () => Http::response($this->png(), 200, ['Content-Type' => 'image/png']);
 
         $page = Livewire::actingAs($this->owner)->test(BrandKitManager::class)->call('useInfoDotDetails');
-        $staged = (string) $page->get('stagedLogoPath');
-        Storage::disk('local')->assertExists($staged);
 
-        $page->set('logo', UploadedFile::fake()->image('own.png', 80, 20))
-            ->assertSet('stagedLogoPath', null)
+        $pending = $page->get('logo');
+        $this->assertInstanceOf(TemporaryUploadedFile::class, $pending);
+        $this->assertStringStartsWith(FileUploadConfiguration::directory().'/', FileUploadConfiguration::path($pending->getFilename(), false));
+        $this->assertTrue(FileUploadConfiguration::storage()->exists(FileUploadConfiguration::path($pending->getFilename(), false)));
+        $this->assertSame([], Storage::disk('local')->allFiles('brand'), 'nothing is written to the brand folder before Save');
+
+        // Never saved: Livewire's own sweep removes temporary uploads older than a day, this one included.
+        $this->travel(25)->hours();
+        Livewire::actingAs($this->owner)->test(BrandKitManager::class)
+            ->set('logo', UploadedFile::fake()->image('other.png', 20, 20));
+        $this->assertFalse(FileUploadConfiguration::storage()->exists(FileUploadConfiguration::path($pending->getFilename(), false)));
+        $this->assertSame([], Storage::disk('local')->allFiles('brand'));
+    }
+
+    public function test_an_own_upload_replaces_the_infodot_logo(): void
+    {
+        $this->logo = fn () => Http::response($this->png(), 200, ['Content-Type' => 'image/png']);
+
+        Livewire::actingAs($this->owner)->test(BrandKitManager::class)
+            ->call('useInfoDotDetails')
+            ->set('logo', UploadedFile::fake()->image('own.png', 80, 20))
+            ->assertSet('logoFromInfoDot', false)
             ->call('save')
             ->assertHasNoErrors();
 
-        Storage::disk('local')->assertMissing($staged);
-        $this->assertNotSame($staged, BrandKit::sole()->logo_path);
+        $this->assertCount(1, Storage::disk('local')->allFiles('brand/'.$this->team->id));
         $this->assertNotContains('logo', AuditLog::where('action', 'brand.updated')->sole()->context['from_infodot']);
     }
 
@@ -498,7 +517,7 @@ class CompanyCardTest extends TestCase
         $this->assertEmpty(Document::where('title', 'Terms')->sole()->variables);
     }
 
-    public function test_a_process_step_fills_the_template_from_the_business_profile(): void
+    public function test_a_process_step_leaves_the_company_details_as_placeholders(): void
     {
         $pass = $this->hub->pass(['aud' => 'docs', 'sub' => self::PERSON, 'use' => 'on_behalf', 'company' => self::COMPANY, 'role' => 'owner', 'scope' => 'work.create']);
 
@@ -508,10 +527,11 @@ class CompanyCardTest extends TestCase
             'title' => 'Our company profile',
         ])->assertCreated();
 
+        // Nobody sees the values on this path, so nothing is filled (owner's rule; Dot.Sheet does the same).
         $doc = Document::where('title', 'Our company profile')->sole();
-        $this->assertSame('Northwind Traders', $doc->variables['company_name']);
-        $this->assertSame('2019/123456/07', $doc->variables['company_registration']);
-        $this->assertSame('We service mining equipment in the Western Cape.', $doc->variables['company_description']);
+        $this->assertEmpty($doc->variables);
+        $this->assertStringContainsString('{{company_name}}', (string) $doc->content);
+        $this->assertStringNotContainsString('Northwind Traders', (string) $doc->content);
     }
 
     public function test_fill_never_overwrites_a_value(): void
