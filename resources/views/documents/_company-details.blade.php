@@ -1,5 +1,5 @@
 {{-- The business details a new document would be filled with (W3), and the box that says whether to.
-     $details: CompanyVariables::for() (values already narrowed to what the template uses), $id: a unique id prefix. --}}
+     $details: CompanyVariables::for() (values already narrowed to what the template uses), $id: a unique id prefix, $hint: optional line under the values. --}}
 @if ($details['values'] !== [])
     <div class="field-row">
         <label class="field-check" for="{{ $id }}-fill">
@@ -12,7 +12,7 @@
                 <dd>{{ \Illuminate\Support\Str::limit($value, 140) }}</dd>
             @endforeach
         </dl>
-        <p class="field-hint">Anything missing stays as a placeholder you can fill in.</p>
+        <p class="field-hint">{{ $hint ?? 'Anything missing is left as a placeholder in the document.' }}</p>
     </div>
 @elseif ($details['unreachable'])
     <p class="field-hint">InfoDot could not be reached, so your business details stay as placeholders you can fill in.</p>

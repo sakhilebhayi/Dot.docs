@@ -19,7 +19,7 @@
                 <div class="sheet-body u-p-0">
                     @if ($this->companyDetails['values'] !== [] || $this->companyDetails['unreachable'])
                         <div class="panel-inset">
-                            @include('documents._company-details', ['details' => $this->companyDetails, 'id' => 'gallery-company'])
+                            @include('documents._company-details', ['details' => $this->companyDetails, 'id' => 'gallery-company', 'hint' => 'Each template takes the details it uses. Anything missing is left as a placeholder in the document.'])
                         </div>
                     @endif
                     @if ($this->suggested)

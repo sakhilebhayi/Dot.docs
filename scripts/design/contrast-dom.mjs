@@ -301,6 +301,8 @@ const INKS = [
     '.list-sub',
     '.list-val',
     '.field-hint',
+    '.company-card dt',
+    '.company-card dd',
     '.field-error',
     '.field-label',
     '.rail-item',
