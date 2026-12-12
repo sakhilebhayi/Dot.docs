@@ -21,13 +21,43 @@ class DocumentTemplate extends Model
         'content_json',
         'style_key',
         'page_setup',
+        'template_key',
+        'version',
+        'status',
+        'owner',
+        'reviewed_on',
+        'review_due_on',
+        'jurisdiction',
+        'qa_status',
+        'processes',
+        'stages',
+        'notice',
+        'sample_data',
     ];
 
     protected $casts = [
         'is_global' => 'boolean',
         'content_json' => 'array',
         'page_setup' => 'array',
+        'reviewed_on' => 'date',
+        'review_due_on' => 'date',
+        'processes' => 'array',
+        'stages' => 'array',
+        'sample_data' => 'boolean',
     ];
+
+    /**
+     * The template standard's statuses (T1). Built-ins are published; a retired one stays in the table, so documents
+     * made from it are unaffected, but nobody can start a new document from it.
+     *
+     * @var list<string>
+     */
+    public const STATUSES = ['draft', 'in_review', 'published', 'retired'];
+
+    public const RETIRED = 'retired';
+
+    /** The places a template is written for, and how the gallery names them. */
+    public const JURISDICTIONS = ['ZA' => 'South Africa', 'any' => 'Any country'];
 
     /**
      * The templates a person may use: the global set, their team's, and the
@@ -50,7 +80,25 @@ class DocumentTemplate extends Model
             if ($user->currentTeam) {
                 $q->orWhere('team_id', $user->currentTeam->id);
             }
-        });
+        })->usable();
+    }
+
+    /**
+     * Templates a new document may start from: anything not retired. A company's own templates have no status at all,
+     * and a plain `status != 'retired'` would drop them too (NULL compares as unknown), so NULL is let through by name.
+     *
+     * @param  Builder<DocumentTemplate>  $query
+     * @return Builder<DocumentTemplate>
+     */
+    public function scopeUsable(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $q) => $q->whereNull('status')->orWhere('status', '!=', self::RETIRED));
+    }
+
+    /** "South Africa" for a template written for South Africa; null when it applies anywhere or does not say. */
+    public function jurisdictionLabel(): ?string
+    {
+        return $this->jurisdiction === 'ZA' ? self::JURISDICTIONS['ZA'] : null;
     }
 
     /**
