@@ -131,6 +131,7 @@ class TemplateStandardTest extends TestCase
                 $this->assertDoesNotMatchRegularExpression('/[\x{2014}\x{2013}]/u', $markdown, "{$template['file']}: no long dashes");
                 $this->assertStringNotContainsString('$', $markdown, "{$template['file']}: money is in rand");
                 $this->assertDoesNotMatchRegularExpression('/\bfree\b/i', $markdown, "{$template['file']}: never says free");
+                $this->assertDoesNotMatchRegularExpression('/^#.*\{\{/m', $markdown, "{$template['file']}: no variable in a heading (the outline shows it unresolved)");
             }
         }
     }

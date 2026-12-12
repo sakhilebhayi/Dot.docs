@@ -66,6 +66,8 @@
                 <div class="brand-letterhead">
                     @if ($logo && $logo->isPreviewable())
                         <img src="{{ $logo->temporaryUrl() }}" alt="" class="brand-logo">
+                    @elseif ($stagedLogoData)
+                        <img src="{{ $stagedLogoData }}" alt="" class="brand-logo">
                     @elseif ($hasLogo)
                         <img src="{{ route('brand.logo') }}?v={{ crc32((string) $notice) }}" alt="" class="brand-logo">
                     @endif
@@ -105,8 +107,8 @@
                     @endif
                 </div>
                 <p class="field-hint">PNG, JPEG or WebP, up to 1 MB. A wide logo on a transparent background prints best.</p>
-                @if ($stagedLogo)
-                    <p class="field-hint">The logo from your InfoDot profile is added when you save the brand.</p>
+                @if ($stagedLogoData)
+                    <p class="field-hint">The logo from your InfoDot profile is in the preview. It is added when you save the brand.</p>
                 @endif
                 @error('logo') <p class="field-error" id="brand-logo-error" role="alert">{{ $message }}</p> @enderror
             </div>

@@ -1,6 +1,6 @@
-# Proposal for {{ client_name }}
+# Proposal
 
-**From:** {{ company_name }} · **Date:** {{ proposal_date }} · **Reference:** {{ proposal_reference }} · **Valid until:** {{ valid_until }}
+**For:** {{ client_name }} · **From:** {{ company_name }} · **Date:** {{ proposal_date }} · **Reference:** {{ proposal_reference }} · **Valid until:** {{ valid_until }}
 
 Prepared for {{ client_name }} by {{ prepared_by }}, {{ company_name }}.
 
@@ -58,7 +58,7 @@ and change the rate if SARS changes it. VAT number: {{ company_vat }}.
 | How to pay | |
 | Bank details | Given on the invoice |
 
-## Why {{ company_name }}
+## Why choose us
 
 - What we have done for customers like you.
 - How we make sure the work is done right.
@@ -75,7 +75,7 @@ use them exactly as issued.
 
 To go ahead, sign below and return a copy to {{ company_email }}.
 
-| For {{ client_name }} | |
+| Signed for {{ client_name }} | Detail |
 | --- | --- |
 | Name | |
 | Signature | |

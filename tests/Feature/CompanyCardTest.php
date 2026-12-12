@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Brand\Brand;
+use App\Documents\Export\DocxExporter;
 use App\Files\FilesService;
 use App\Livewire\Company\BrandKitManager;
 use App\Livewire\Documents\Index;
@@ -13,12 +14,15 @@ use App\Models\Document;
 use App\Models\DocumentTemplate;
 use App\Models\Team;
 use App\Models\User;
+use App\Print\PrintRenderer;
 use App\Services\InfoDot\CompanyCard;
 use App\Services\InfoDot\CompanyVariables;
+use App\Styles\StyleEngine;
 use Database\Seeders\DocumentStyleSeeder;
 use Dot\Connect\Tests\Support\FakeHub;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -276,7 +280,8 @@ class CompanyCardTest extends TestCase
             ->assertSet('phone', '021 000 0000')
             ->assertSet('address', '12 Long Street, Cape Town')
             ->assertSet('vat', '4123456789')
-            ->assertSet('useInfoDotLogo', true)
+            ->assertSee('data:image/png;base64,', false)
+            ->assertSee('The logo from your InfoDot profile is in the preview.')
             ->call('save')
             ->assertHasNoErrors();
 
@@ -312,16 +317,35 @@ class CompanyCardTest extends TestCase
         $this->assertNull(BrandKit::sole()->logo_path);
     }
 
-    public function test_a_logo_that_cannot_be_fetched_does_not_stop_the_save(): void
+    public function test_a_logo_that_cannot_be_fetched_does_not_stop_the_fill(): void
     {
         Livewire::actingAs($this->owner)->test(BrandKitManager::class)
             ->call('useInfoDotDetails')
+            ->assertSet('stagedLogoPath', null)
+            ->assertSee('The logo could not be fetched, so upload it here instead.')
             ->call('save')
-            ->assertHasNoErrors()
-            ->assertSee('The InfoDot logo could not be fetched');
+            ->assertHasNoErrors();
 
         $this->assertNull(BrandKit::sole()->logo_path);
         $this->assertSame('12 Long Street, Cape Town', BrandKit::sole()->contact['address']);
+    }
+
+    public function test_an_upload_replaces_a_staged_logo_and_its_file_goes(): void
+    {
+        $this->logo = fn () => Http::response($this->png(), 200, ['Content-Type' => 'image/png']);
+
+        $page = Livewire::actingAs($this->owner)->test(BrandKitManager::class)->call('useInfoDotDetails');
+        $staged = (string) $page->get('stagedLogoPath');
+        Storage::disk('local')->assertExists($staged);
+
+        $page->set('logo', UploadedFile::fake()->image('own.png', 80, 20))
+            ->assertSet('stagedLogoPath', null)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        Storage::disk('local')->assertMissing($staged);
+        $this->assertNotSame($staged, BrandKit::sole()->logo_path);
+        $this->assertNotContains('logo', AuditLog::where('action', 'brand.updated')->sole()->context['from_infodot']);
     }
 
     public function test_a_member_is_never_shown_the_profile_and_cannot_fill(): void
@@ -374,6 +398,22 @@ class CompanyCardTest extends TestCase
         ], $doc->variables, 'only the company details the proposal uses (no description, no registration)');
         $this->assertStringContainsString('Northwind Traders', (string) $doc->content);
         $this->assertStringContainsString('{{client_name}}', (string) $doc->content, 'anything else stays a visible placeholder');
+    }
+
+    public function test_the_filled_details_reach_print_and_word(): void
+    {
+        Livewire::actingAs($this->owner)->test(TemplateGallery::class)->call('useTemplate', $this->template('company-profile')->id);
+        $doc = Document::latest('id')->firstOrFail();
+
+        $this->assertStringContainsString('2019/123456/07', app(PrintRenderer::class)->html($doc));
+
+        $path = (new DocxExporter)->export($doc->content_json, $doc, app(StyleEngine::class)->resolve($doc));
+        $zip = new \ZipArchive;
+        $zip->open($path);
+        $xml = (string) $zip->getFromName('word/document.xml');
+        $zip->close();
+        $this->assertStringContainsString('Northwind Traders', $xml);
+        $this->assertStringContainsString('4123456789', $xml);
     }
 
     public function test_unticked_nothing_is_filled(): void

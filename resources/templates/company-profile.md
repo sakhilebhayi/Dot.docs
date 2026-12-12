@@ -1,6 +1,6 @@
-# {{ company_name }}
+# Company profile
 
-**Company profile** · {{ profile_date }}
+**{{ company_name }}** · {{ profile_date }}
 
 {{ company_description }}
 

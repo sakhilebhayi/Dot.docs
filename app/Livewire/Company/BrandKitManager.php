@@ -69,9 +69,12 @@ class BrandKitManager extends Component
     #[Locked]
     public int $teamId = 0;
 
-    /** "Use these details" staged the InfoDot logo: Save fetches and stores it, if the kit still has none. */
+    /**
+     * The InfoDot logo "Use these details" fetched, checked and stored under this company's brand folder, shown in the
+     * preview and only pointed at by the kit when the person saves. Null when none is staged.
+     */
     #[Locked]
-    public bool $useInfoDotLogo = false;
+    public ?string $stagedLogoPath = null;
 
     /**
      * The fields "Use these details" filled, named in the audit row when the brand is saved. Names only, never values.
@@ -172,17 +175,10 @@ class BrandKitManager extends Component
             $path = 'brand/'.$team->id.'/logo-'.Str::random(16).'.'.$this->logo->extension();
             Storage::disk(Brand::LOGO_DISK)->put($path, (string) file_get_contents($this->logo->getRealPath()));
             $kit->logo_path = $path;
-        } elseif ($this->useInfoDotLogo && Brand::logoPath($kit) === null) {
-            // Staged by "Use these details": fetched now, checked like an upload, stored like one. Never over a logo.
-            /** @var User $user */
-            $user = auth()->user();
-            $fetched = app(CompanyCard::class)->logo($user, $team);
-            if ($fetched !== null) {
-                $path = 'brand/'.$team->id.'/logo-'.Str::random(16).'.'.$fetched['extension'];
-                Storage::disk(Brand::LOGO_DISK)->put($path, $fetched['bytes']);
-                $kit->logo_path = $path;
-                $logoFromInfoDot = true;
-            }
+        } elseif ($this->stagedLogo() !== null && Brand::logoPath($kit) === null) {
+            // The logo the person saw in the preview. Never over a logo the kit already has.
+            $kit->logo_path = $this->stagedLogo();
+            $logoFromInfoDot = true;
         }
 
         $kit->fill([
@@ -210,14 +206,35 @@ class BrandKitManager extends Component
             $this->hasLogo = true;
         }
 
+        if ($logoFromInfoDot) {
+            $this->stagedLogoPath = null;
+        } else {
+            $this->discardStagedLogo();
+        }
+
         $fromInfoDot = array_values(array_unique(array_merge($this->filledFromInfoDot, $logoFromInfoDot ? ['logo'] : [])));
         app(AuditLogger::class)->record('brand.updated', $kit, $fromInfoDot !== [] ? ['from_infodot' => $fromInfoDot] : []);
-        $logoMissed = $this->useInfoDotLogo && ! $logoFromInfoDot && $kit->logo_path === null;
-        $this->useInfoDotLogo = false;
         $this->filledFromInfoDot = [];
         $this->hasLogo = Brand::logoPath($kit) !== null;
-        $this->notice = 'Saved. Documents that use the company brand show it now; new documents use it from the start.'
-            .($logoMissed ? ' The InfoDot logo could not be fetched, so upload it here instead.' : '');
+        $this->notice = 'Saved. Documents that use the company brand show it now; new documents use it from the start.';
+    }
+
+    /** The staged InfoDot logo's path, only while it is a file in this company's own brand folder. */
+    private function stagedLogo(): ?string
+    {
+        $path = $this->stagedLogoPath;
+
+        return $path !== null && str_starts_with($path, 'brand/'.$this->teamId.'/') && ! str_contains($path, '..')
+            && Storage::disk(Brand::LOGO_DISK)->exists($path) ? $path : null;
+    }
+
+    /** A staged logo that will not be used (an upload or another fetch replaced it, or the kit has one): its file goes. */
+    private function discardStagedLogo(): void
+    {
+        if ($this->stagedLogo() !== null) {
+            Storage::disk(Brand::LOGO_DISK)->delete((string) $this->stagedLogo());
+        }
+        $this->stagedLogoPath = null;
     }
 
     /**
@@ -258,7 +275,7 @@ class BrandKitManager extends Component
             }
         }
 
-        $logo = ($card['has_logo'] ?? false) === true && ! $this->hasLogo && $this->logo === null && ! $this->useInfoDotLogo;
+        $logo = ($card['has_logo'] ?? false) === true && ! $this->hasLogo && $this->logo === null && $this->stagedLogoPath === null;
 
         return [
             'values' => $values,
@@ -277,15 +294,44 @@ class BrandKitManager extends Component
         foreach ($fill['values'] as $field => $value) {
             $this->{$field} = $value;
         }
+        $logoMissed = false;
         if ($fill['logo']) {
-            $this->useInfoDotLogo = true;
+            // Fetched and checked now, so the person sees it in the preview before anything is saved.
+            /** @var User $user */
+            $user = auth()->user();
+            $fetched = app(CompanyCard::class)->logo($user, $this->team());
+            if ($fetched !== null) {
+                $this->discardStagedLogo();
+                $path = 'brand/'.$this->teamId.'/logo-'.Str::random(16).'.'.$fetched['extension'];
+                Storage::disk(Brand::LOGO_DISK)->put($path, $fetched['bytes']);
+                $this->stagedLogoPath = $path;
+            } else {
+                $logoMissed = true;
+            }
         }
 
         $this->filledFromInfoDot = array_values(array_unique(array_merge($this->filledFromInfoDot, array_keys($fill['values']))));
         unset($this->fromInfoDot);
-        $this->notice = $fill['values'] === [] && ! $fill['logo']
-            ? 'Nothing to fill: every field already has a value.'
-            : 'Filled from your InfoDot business profile. Check the details, then save the brand.';
+        $this->notice = match (true) {
+            $fill['values'] === [] && ! $fill['logo'] => 'Nothing to fill: every field already has a value.',
+            $fill['values'] === [] && $logoMissed => 'The InfoDot logo could not be fetched. Upload it here instead.',
+            default => 'Filled from your InfoDot business profile. Check the details and the preview, then save the brand.'
+                .($logoMissed ? ' The logo could not be fetched, so upload it here instead.' : ''),
+        };
+    }
+
+    /** The staged logo as a data: URI for the preview (the CSP allows data: images), or null. */
+    private function stagedLogoData(): ?string
+    {
+        $path = $this->stagedLogo();
+        if ($path === null) {
+            return null;
+        }
+
+        $bytes = (string) Storage::disk(Brand::LOGO_DISK)->get($path);
+        $type = (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes);
+
+        return isset(CompanyCard::LOGO_TYPES[$type]) ? 'data:'.$type.';base64,'.base64_encode($bytes) : null;
     }
 
     /** A value this page would accept for the field, or null. A website without a scheme gets https://. */
@@ -317,6 +363,7 @@ class BrandKitManager extends Component
             $kit->forceFill(['logo_path' => null])->save();
             app(AuditLogger::class)->record('brand.updated', $kit, ['logo' => 'removed']);
         }
+        $this->discardStagedLogo();
         $this->hasLogo = false;
         $this->notice = 'Logo removed.';
     }
@@ -347,6 +394,9 @@ class BrandKitManager extends Component
             $this->reset('logo');
             throw $e;
         }
+
+        // The person chose their own file: the staged InfoDot logo is no longer wanted.
+        $this->discardStagedLogo();
     }
 
     public function render(): View
@@ -360,7 +410,7 @@ class BrandKitManager extends Component
                 'address' => $this->address, 'phone' => $this->phone, 'email' => $this->email,
                 'website' => $this->website, 'registration' => $this->registration, 'vat' => $this->vat,
             ]),
-            'stagedLogo' => $this->useInfoDotLogo,
+            'stagedLogoData' => $this->stagedLogoData(),
             // Only validated values reach the preview's inline styles: what is typed is not trusted until saved.
             'previewHeading' => Brand::isColour($this->headingColour) ? $this->headingColour : '#1f2023',
             'previewAccent' => Brand::isColour($this->accentColour) ? $this->accentColour : '#8a6d05',
