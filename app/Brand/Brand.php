@@ -153,11 +153,25 @@ class Brand
     /** The contact line under the letterhead name: the parts that are filled, in a fixed order. */
     public static function contactLine(BrandKit $kit): string
     {
-        $contact = is_array($kit->contact) ? $kit->contact : [];
+        return self::contactLineFrom(is_array($kit->contact) ? $kit->contact : []);
+    }
 
-        return implode(' · ', array_values(array_filter(array_map(
-            fn (string $key) => trim((string) ($contact[$key] ?? '')),
-            ['address', 'phone', 'email', 'website']
-        ))));
+    /**
+     * The contact line from a kit's `contact` values: address, phone, email, website, then the registration and VAT
+     * numbers (W3), each labelled, so letters and invoices carry them.
+     *
+     * @param  array<mixed>  $contact
+     */
+    public static function contactLineFrom(array $contact): string
+    {
+        $part = fn (string $key) => trim(is_scalar($contact[$key] ?? null) ? (string) $contact[$key] : '');
+        $registration = $part('registration');
+        $vat = $part('vat');
+
+        return implode(' · ', array_values(array_filter([
+            $part('address'), $part('phone'), $part('email'), $part('website'),
+            $registration !== '' ? 'Reg. no. '.$registration : '',
+            $vat !== '' ? 'VAT no. '.$vat : '',
+        ])));
     }
 }

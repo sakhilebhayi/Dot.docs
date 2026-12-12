@@ -4,6 +4,8 @@ namespace App\Livewire\Documents;
 
 use App\Documents\DocumentStore;
 use App\Models\DocumentTemplate;
+use App\Models\Team;
+use App\Services\InfoDot\CompanyVariables;
 use App\Support\SignedIn;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
@@ -20,6 +22,9 @@ class TemplateGallery extends Component
     public bool $show = false;
 
     public string $activeCategory = 'all';
+
+    /** "Fill in my business details": the company details go into the new document's variables (W3). On by default. */
+    public bool $fillCompanyDetails = true;
 
     /** The built-in template a link asked for (?template=meeting-notes), shown first. */
     #[Locked]
@@ -42,7 +47,7 @@ class TemplateGallery extends Component
 
         $name = request()->query('template');
         if (is_string($name) && $name !== '') {
-            $this->suggestedId = DocumentTemplate::query()->where('is_global', true)->get(['id', 'name'])
+            $this->suggestedId = DocumentTemplate::query()->where('is_global', true)->usable()->get(['id', 'name'])
                 ->first(fn (DocumentTemplate $template) => Str::slug($template->name) === $name)?->id;
             $this->show = $this->show || $this->suggestedId !== null;
         }
@@ -52,7 +57,7 @@ class TemplateGallery extends Component
     public function suggested(): ?DocumentTemplate
     {
         return $this->suggestedId === null ? null
-            : DocumentTemplate::query()->where('is_global', true)->whereKey($this->suggestedId)->first();
+            : DocumentTemplate::query()->where('is_global', true)->usable()->whereKey($this->suggestedId)->first();
     }
 
     #[On('open')]
@@ -70,7 +75,7 @@ class TemplateGallery extends Component
     #[Computed]
     public function categories(): array
     {
-        return ['all', 'resume', 'proposal', 'notes', 'blog', 'general', 'report'];
+        return ['all', 'report', 'proposal', 'plan', 'procedure', 'policy', 'people', 'letter', 'notes', 'resume', 'blog', 'general'];
     }
 
     /** @return Collection<int, DocumentTemplate> */
@@ -85,6 +90,22 @@ class TemplateGallery extends Component
             ->orderBy('is_global', 'desc')
             ->orderBy('name')
             ->get();
+    }
+
+    /**
+     * The business details a new document here would be filled with: the company the person stands in, which is where
+     * useTemplate() files the document.
+     *
+     * @return array{values: array<string, string>, from_infodot: bool, unreachable: bool}
+     */
+    #[Computed]
+    public function companyDetails(): array
+    {
+        $team = $this->actor()->currentTeam;
+
+        return $team instanceof Team
+            ? app(CompanyVariables::class)->for($this->actor(), $team)
+            : ['values' => [], 'from_infodot' => false, 'unreachable' => false];
     }
 
     public function useTemplate(int $templateId): void
@@ -107,7 +128,15 @@ class TemplateGallery extends Component
             $attrs['page_setup'] = $template->page_setup;
         }
 
-        $document = app(DocumentStore::class)->create($user, $template->name, $template->contentJson(), $attrs);
+        $json = $template->contentJson();
+        if ($this->fillCompanyDetails) {
+            $variables = CompanyVariables::fill(null, CompanyVariables::usedBy($this->companyDetails()['values'], $json));
+            if ($variables !== []) {
+                $attrs['variables'] = $variables;
+            }
+        }
+
+        $document = app(DocumentStore::class)->create($user, $template->name, $json, $attrs);
 
         $this->redirect(route('documents.edit', $document->uuid), navigate: true);
     }

@@ -253,14 +253,19 @@
 
                         <div class="field-row">
                             <label class="field-label" for="new-doc-template">Start from</label>
-                            <select id="new-doc-template" wire:model="newDocumentTemplateId" class="field" @error('newDocumentTemplateId') aria-invalid="true" aria-describedby="new-doc-template-error" @enderror>
+                            <select id="new-doc-template" wire:model.live="newDocumentTemplateId" class="field" @error('newDocumentTemplateId') aria-invalid="true" aria-describedby="new-doc-template-error" @enderror>
                                 <option value="">A blank document</option>
                                 @foreach ($this->newDocumentTemplates as $template)
                                     <option value="{{ $template->id }}">{{ $template->name }}</option>
                                 @endforeach
                             </select>
                             <p class="field-error" id="new-doc-template-error" role="alert">@error('newDocumentTemplateId'){{ $message }}@enderror</p>
+                            @if ($this->newDocumentTemplate && ($this->newDocumentTemplate->jurisdictionLabel() || $this->newDocumentTemplate->notice))
+                                <p class="field-hint">{{ collect([$this->newDocumentTemplate->jurisdictionLabel() ? 'Written for '.$this->newDocumentTemplate->jurisdictionLabel().'.' : null, $this->newDocumentTemplate->notice])->filter()->implode(' ') }}</p>
+                            @endif
                         </div>
+
+                        @include('documents._company-details', ['details' => $this->newDocumentCompanyDetails, 'id' => 'new-doc-company'])
 
                         {{-- The location field is a component of its own so a
                              later phase can add recents and favourites to what

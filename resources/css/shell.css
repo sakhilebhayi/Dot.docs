@@ -3364,6 +3364,25 @@ button.list-row {
     cursor: pointer;
 }
 
+/* The business details a template or the brand kit would take (W3): what each is, then its value. */
+.company-card {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--s1) var(--s3);
+    margin: var(--s2) 0 0;
+    font-size: var(--t-micro);
+}
+
+.company-card dt {
+    color: var(--ink-soft);
+}
+
+.company-card dd {
+    margin: 0;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+}
+
 /* ────────────────────────────────────────────────────────────────────────────
  * Layout adjustments that used to be inline style="" one-offs in the document
  * views (R2-6 / U-07). They are the LAST rules in the file and carry

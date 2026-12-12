@@ -8,8 +8,11 @@ use App\Livewire\Files\BrowsesTheTree;
 use App\Models\Document;
 use App\Models\DocumentTemplate;
 use App\Models\Files\Obj;
+use App\Models\Team;
+use App\Services\InfoDot\CompanyVariables;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\On;
 
@@ -48,6 +51,9 @@ trait CreatesDocuments
     public ?int $newDocumentFolderId = null;
 
     public ?int $newDocumentTemplateId = null;
+
+    /** "Fill in my business details": the company details go into the new document's variables (W3). On by default. */
+    public bool $fillCompanyDetails = true;
 
     /**
      * Open the smart-save sheet, with the location already answered: wherever
@@ -97,6 +103,46 @@ trait CreatesDocuments
             ->get();
     }
 
+    /**
+     * The chosen template, if the person may use it; null for a blank document.
+     */
+    #[Computed]
+    public function newDocumentTemplate(): ?DocumentTemplate
+    {
+        return $this->newDocumentTemplateId === null ? null
+            : DocumentTemplate::query()->visibleTo($this->actor())->whereKey($this->newDocumentTemplateId)->first();
+    }
+
+    /**
+     * The business details the chosen template would be filled with, for the company the chosen folder belongs to (the
+     * company the document will belong to). Only the details the template asks for. Empty when there is no template,
+     * no such details, or the folder cannot be read; this only SHOWS, createDocumentAtLocation() decides again.
+     *
+     * @return array{values: array<string, string>, from_infodot: bool, unreachable: bool}
+     */
+    #[Computed]
+    public function newDocumentCompanyDetails(): array
+    {
+        $none = ['values' => [], 'from_infodot' => false, 'unreachable' => false];
+        $template = $this->newDocumentTemplate();
+
+        if ($template === null) {
+            return $none;
+        }
+
+        $place = $this->newDocumentFolderId === null ? $this->currentNode() : Obj::find($this->newDocumentFolderId);
+        $team = $place !== null && Gate::allows('view', $place) ? Team::find($place->team_id) : null;
+
+        if (! $team instanceof Team) {
+            return $none;
+        }
+
+        $details = app(CompanyVariables::class)->for($this->actor(), $team);
+        $details['values'] = CompanyVariables::usedBy($details['values'], $template->contentJson());
+
+        return $details;
+    }
+
     public function createDocumentAtLocation(): void
     {
         $this->validate([
@@ -131,10 +177,22 @@ trait CreatesDocuments
             $attrs['page_setup'] = $template->page_setup;
         }
 
+        $json = $template?->contentJson();
+
+        // The company details (W3) of the company the document is filed in, only those the template uses, only when
+        // the box is ticked. A detail with no value stays the visible {{key}} placeholder.
+        $team = Team::find($parent->team_id);
+        if ($json !== null && $this->fillCompanyDetails && $team instanceof Team) {
+            $variables = CompanyVariables::fill(null, CompanyVariables::usedBy(app(CompanyVariables::class)->for($this->actor(), $team)['values'], $json));
+            if ($variables !== []) {
+                $attrs['variables'] = $variables;
+            }
+        }
+
         $document = app(DocumentStore::class)->create(
             $this->actor(),
             $this->newDocumentName,
-            $template?->contentJson(),
+            $json,
             $attrs,
             $parent,
         );
@@ -142,6 +200,7 @@ trait CreatesDocuments
         $this->showSmartSave = false;
         $this->newDocumentName = '';
         $this->newDocumentTemplateId = null;
+        $this->fillCompanyDetails = true;
 
         $this->redirect(route('documents.edit', $document->uuid));
     }

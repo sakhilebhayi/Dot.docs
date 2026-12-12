@@ -48,6 +48,7 @@ class DocsWorkReceiver implements WorkReceiver
         private FollowInfoDotContext $follow,
         private DocumentStore $documents,
         private FilesService $files,
+        private CompanyVariables $companyVariables,
     ) {}
 
     public function create(WorkOrder $order, Pass $pass): WorkReceipt
@@ -91,8 +92,16 @@ class DocsWorkReceiver implements WorkReceiver
             }
         }
 
+        $json = $template?->contentJson() ?? self::blank($order);
+
+        // A template's company details (W3) are filled from the business's own profile, read before the transaction
+        // so no InfoDot call holds it open. InfoDot unreachable: the details stay as visible placeholders.
+        $variables = $template !== null
+            ? CompanyVariables::fill(null, CompanyVariables::usedBy($this->companyVariables->for($owner, $team)['values'], $json))
+            : [];
+
         try {
-            $work = DB::transaction(function () use ($order, $team, $owner, $template) {
+            $work = DB::transaction(function () use ($order, $team, $owner, $template, $json, $variables) {
                 $attrs = ['team_id' => $team->id];
                 if ($template !== null) {
                     $attrs['style_key'] = $template->style_key ?: 'report';
@@ -100,8 +109,10 @@ class DocsWorkReceiver implements WorkReceiver
                         $attrs['page_setup'] = $template->page_setup;
                     }
                 }
+                if ($variables !== []) {
+                    $attrs['variables'] = $variables;
+                }
 
-                $json = $template?->contentJson() ?? self::blank($order);
                 $document = $this->documents->create($owner, Str::limit($order->title, 255, ''), $json, $attrs, $this->files->root($team));
 
                 return DocsInfoDotWork::create([
@@ -169,7 +180,7 @@ class DocsWorkReceiver implements WorkReceiver
     /** The built-in template a kind names (its name as a slug), or null. */
     public static function builtIn(string $kind): ?DocumentTemplate
     {
-        return DocumentTemplate::query()->where('is_global', true)->get()
+        return DocumentTemplate::query()->where('is_global', true)->usable()->get()
             ->first(fn (DocumentTemplate $template) => Str::slug($template->name) === $kind);
     }
 
