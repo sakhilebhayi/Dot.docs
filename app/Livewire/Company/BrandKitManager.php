@@ -7,15 +7,18 @@ use App\Brand\Brand;
 use App\Models\BrandKit;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\InfoDot\CompanyCard;
 use App\Styles\StyleEngine;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
 
@@ -46,6 +49,10 @@ class BrandKitManager extends Component
 
     public string $website = '';
 
+    public string $registration = '';
+
+    public string $vat = '';
+
     public string $footerText = '';
 
     public string $disclaimer = '';
@@ -63,6 +70,39 @@ class BrandKitManager extends Component
     #[Locked]
     public int $teamId = 0;
 
+    /**
+     * The pending logo ($logo) is the one "Use these details" fetched from InfoDot. It waits in Livewire's temporary
+     * upload storage exactly as an upload does (cleared there after a day if never saved), and Save stores it the
+     * same way. An upload of the person's own clears the flag.
+     */
+    #[Locked]
+    public bool $logoFromInfoDot = false;
+
+    /**
+     * The fields "Use these details" filled, named in the audit row when the brand is saved. Names only, never values.
+     *
+     * @var list<string>
+     */
+    #[Locked]
+    public array $filledFromInfoDot = [];
+
+    /** Brand field => [company card key, longest value the field takes]. */
+    private const FROM_CARD = [
+        'name' => ['company_name', 120],
+        'address' => ['company_address', 200],
+        'phone' => ['company_phone', 40],
+        'email' => ['company_email', 120],
+        'website' => ['company_website', 200],
+        'registration' => ['company_registration', 40],
+        'vat' => ['company_vat', 20],
+    ];
+
+    /** @var array<string, string> what each field is called in the InfoDot panel */
+    private const FIELD_LABELS = [
+        'name' => 'Name', 'address' => 'Address', 'phone' => 'Phone', 'email' => 'Email', 'website' => 'Website',
+        'registration' => 'Registration number', 'vat' => 'VAT number',
+    ];
+
     public function mount(): void
     {
         $team = $this->team();
@@ -75,7 +115,7 @@ class BrandKitManager extends Component
             $this->accentColour = $kit->colours['accent'] ?? $this->accentColour;
             $this->headingFont = $kit->fonts['heading'] ?? '';
             $this->bodyFont = $kit->fonts['body'] ?? '';
-            foreach (['address', 'phone', 'email', 'website'] as $field) {
+            foreach (['address', 'phone', 'email', 'website', 'registration', 'vat'] as $field) {
                 $this->{$field} = (string) ($kit->contact[$field] ?? '');
             }
             $this->footerText = (string) ($kit->footer['text'] ?? '');
@@ -108,6 +148,8 @@ class BrandKitManager extends Component
             'phone' => ['nullable', 'string', 'max:40'],
             'email' => ['nullable', 'email', 'max:120'],
             'website' => ['nullable', 'url:https,http', 'max:200'],
+            'registration' => ['nullable', 'string', 'max:40'],
+            'vat' => ['nullable', 'string', 'max:20'],
             'footerText' => ['nullable', 'string', 'max:200'],
             'disclaimer' => ['nullable', 'string', 'max:1000'],
             'defaultStyle' => ['nullable', Rule::in(StyleEngine::systemKeys())],
@@ -129,11 +171,13 @@ class BrandKitManager extends Component
         $kit = BrandKit::firstOrNew(['team_id' => $team->id]);
 
         $replacedLogo = null;
+        $logoFromInfoDot = false;
         if ($this->logo instanceof TemporaryUploadedFile) {
             $replacedLogo = $kit->logo_path;
             $path = 'brand/'.$team->id.'/logo-'.Str::random(16).'.'.$this->logo->extension();
             Storage::disk(Brand::LOGO_DISK)->put($path, (string) file_get_contents($this->logo->getRealPath()));
             $kit->logo_path = $path;
+            $logoFromInfoDot = $this->logoFromInfoDot;
         }
 
         $kit->fill([
@@ -143,6 +187,7 @@ class BrandKitManager extends Component
             'contact' => array_filter([
                 'address' => trim($this->address), 'phone' => trim($this->phone),
                 'email' => trim($this->email), 'website' => trim($this->website),
+                'registration' => trim($this->registration), 'vat' => trim($this->vat),
             ]),
             'footer' => ['text' => trim($this->footerText)],
             'disclaimer' => trim($this->disclaimer) ?: null,
@@ -160,8 +205,117 @@ class BrandKitManager extends Component
             $this->hasLogo = true;
         }
 
-        app(AuditLogger::class)->record('brand.updated', $kit);
+        $this->logoFromInfoDot = false;
+
+        $fromInfoDot = array_values(array_unique(array_merge($this->filledFromInfoDot, $logoFromInfoDot ? ['logo'] : [])));
+        app(AuditLogger::class)->record('brand.updated', $kit, $fromInfoDot !== [] ? ['from_infodot' => $fromInfoDot] : []);
+        $this->filledFromInfoDot = [];
+        $this->hasLogo = Brand::logoPath($kit) !== null;
         $this->notice = 'Saved. Documents that use the company brand show it now; new documents use it from the start.';
+    }
+
+    /**
+     * What the InfoDot business profile would fill: only fields that are empty here now, and only values this page
+     * would accept on Save. For the owner and admins only; anyone else is never shown the profile.
+     *
+     * @return array{values: array<string, string>, labels: array<string, string>, logo: bool, unreachable: bool}
+     */
+    #[Computed]
+    public function fromInfoDot(): array
+    {
+        $none = ['values' => [], 'labels' => [], 'logo' => false, 'unreachable' => false];
+
+        if (! $this->canEdit()) {
+            return $none;
+        }
+
+        /** @var User $user */
+        $user = auth()->user();
+        $team = $this->team();
+        $card = app(CompanyCard::class)->read($user, $team);
+
+        if ($card === null) {
+            return ['unreachable' => true] + $none;
+        }
+
+        $kit = Brand::forTeam($team);
+        $values = [];
+
+        foreach (self::FROM_CARD as $field => [$key, $max]) {
+            $value = self::acceptable($field, (string) ($card[$key] ?? ''), $max);
+            $empty = $field === 'name'
+                ? trim((string) $kit?->name) === '' && in_array(trim($this->name), ['', $team->name], true)
+                : trim($this->{$field}) === '';
+
+            if ($value !== null && $empty) {
+                $values[$field] = $value;
+            }
+        }
+
+        $logo = ($card['has_logo'] ?? false) === true && ! $this->hasLogo && $this->logo === null;
+
+        return [
+            'values' => $values,
+            'labels' => array_intersect_key(self::FIELD_LABELS, $values),
+            'logo' => $logo,
+            'unreachable' => false,
+        ];
+    }
+
+    /** "Use these details": the empty fields take the InfoDot values and the logo is staged. Nothing is saved until Save. */
+    public function useInfoDotDetails(): void
+    {
+        abort_unless($this->canEdit(), 403);
+
+        $fill = $this->fromInfoDot();
+        foreach ($fill['values'] as $field => $value) {
+            $this->{$field} = $value;
+        }
+        $logoMissed = false;
+        if ($fill['logo']) {
+            // Fetched and checked now, so the person sees it in the preview before anything is saved.
+            /** @var User $user */
+            $user = auth()->user();
+            $fetched = app(CompanyCard::class)->logo($user, $this->team());
+            if ($fetched !== null) {
+                // Into Livewire's temporary upload storage, named the way its upload endpoint names a file, so the
+                // preview, Save's validation and Save's storing are the upload path's own.
+                $name = Str::random(30).'-meta'.str_replace('/', '_', base64_encode('infodot-logo.'.$fetched['extension'])).'-.'.$fetched['extension'];
+                FileUploadConfiguration::storage()->put(FileUploadConfiguration::path($name, false), $fetched['bytes']);
+                $this->logo = TemporaryUploadedFile::createFromLivewire($name);
+                $this->logoFromInfoDot = true;
+            } else {
+                $logoMissed = true;
+            }
+        }
+
+        $this->filledFromInfoDot = array_values(array_unique(array_merge($this->filledFromInfoDot, array_keys($fill['values']))));
+        unset($this->fromInfoDot);
+        $this->notice = match (true) {
+            $fill['values'] === [] && ! $fill['logo'] => 'Nothing to fill: every field already has a value.',
+            $fill['values'] === [] && $logoMissed => 'The InfoDot logo could not be fetched. Upload it here instead.',
+            default => 'Filled from your InfoDot business profile. Check the details and the preview, then save the brand.'
+                .($logoMissed ? ' The logo could not be fetched, so upload it here instead.' : ''),
+        };
+    }
+
+    /** A value this page would accept for the field, or null. A website without a scheme gets https://. */
+    private static function acceptable(string $field, string $value, int $max): ?string
+    {
+        $value = trim($value);
+
+        if ($field === 'website' && $value !== '' && preg_match('#^https?://#i', $value) !== 1) {
+            $value = 'https://'.$value;
+        }
+
+        $ok = match (true) {
+            $value === '', mb_strlen($value) > $max => false,
+            $field === 'email' => filter_var($value, FILTER_VALIDATE_EMAIL) !== false,
+            $field === 'website' => filter_var($value, FILTER_VALIDATE_URL) !== false,
+            default => true,
+        };
+
+        return $ok ? $value : null;
     }
 
     public function removeLogo(): void
@@ -204,6 +358,9 @@ class BrandKitManager extends Component
             $this->reset('logo');
             throw $e;
         }
+
+        // The person chose their own file.
+        $this->logoFromInfoDot = false;
     }
 
     public function render(): View
@@ -213,7 +370,11 @@ class BrandKitManager extends Component
             'styles' => StyleEngine::systemKeys(),
             'canEdit' => $this->canEdit(),
             'teamName' => $this->team()->name,
-            'contactLine' => implode(' · ', array_values(array_filter([trim($this->address), trim($this->phone), trim($this->email), trim($this->website)]))),
+            'contactLine' => Brand::contactLineFrom([
+                'address' => $this->address, 'phone' => $this->phone, 'email' => $this->email,
+                'website' => $this->website, 'registration' => $this->registration, 'vat' => $this->vat,
+            ]),
+            'logoIsFromInfoDot' => $this->logoFromInfoDot && $this->logo instanceof TemporaryUploadedFile,
             // Only validated values reach the preview's inline styles: what is typed is not trusted until saved.
             'previewHeading' => Brand::isColour($this->headingColour) ? $this->headingColour : '#1f2023',
             'previewAccent' => Brand::isColour($this->accentColour) ? $this->accentColour : '#8a6d05',

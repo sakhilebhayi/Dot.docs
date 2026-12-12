@@ -17,12 +17,20 @@
                 </div>
 
                 <div class="sheet-body u-p-0">
+                    @if ($this->companyDetails['values'] !== [] || $this->companyDetails['unreachable'])
+                        <div class="panel-inset">
+                            @include('documents._company-details', ['details' => $this->companyDetails, 'id' => 'gallery-company', 'hint' => 'Each template takes the details it uses. Anything missing is left as a placeholder in the document.'])
+                        </div>
+                    @endif
                     @if ($this->suggested)
                         <ul class="list" aria-label="Suggested for your process step">
                             <li class="list-row">
                                 <span class="list-key">
                                     {{ $this->suggested->name }}
                                     <span class="list-sub">Suggested for the process step you came from.</span>
+                                    @if ($this->suggested->jurisdictionLabel() || $this->suggested->notice)
+                                        <span class="list-sub">{{ collect([$this->suggested->jurisdictionLabel(), $this->suggested->notice])->filter()->implode(' · ') }}</span>
+                                    @endif
                                 </span>
                                 <span class="list-val">{{ ucfirst($this->suggested->category) }}</span>
                                 <button type="button" class="btn btn-sm btn-primary"
@@ -46,6 +54,9 @@
                                         <span class="list-sub">
                                             {{ $template->description ?: Str::limit(strip_tags($template->content), 120) }}
                                         </span>
+                                        @if ($template->jurisdictionLabel() || $template->notice)
+                                            <span class="list-sub">{{ collect([$template->jurisdictionLabel(), $template->notice])->filter()->implode(' · ') }}</span>
+                                        @endif
                                     </span>
                                     <span class="list-val">{{ ucfirst($template->category) }}</span>
                                     @if ($template->is_global)

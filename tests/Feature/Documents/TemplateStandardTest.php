@@ -1,0 +1,186 @@
+<?php
+
+namespace Tests\Feature\Documents;
+
+use App\Documents\Schema\DocumentSchema;
+use App\Livewire\Documents\Index;
+use App\Livewire\Documents\TemplateGallery;
+use App\Models\DocumentTemplate;
+use App\Models\User;
+use App\Services\InfoDot\DocsWorkReceiver;
+use Database\Seeders\DocumentTemplateSeeder;
+use Database\Seeders\StarterTemplateSeeder;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+/**
+ * The template standard (T1) and the built-in library: every built-in says what it is, who owns it, when it is next
+ * reviewed, where it applies and which processes and stages it serves; the library reaches production through a
+ * migration (the deploy runs no seeders) and running it again changes nothing.
+ */
+class TemplateStandardTest extends TestCase
+{
+    use RefreshDatabase;
+
+    /** @var list<string> */
+    private const NEW_TEMPLATES = [
+        'one-page-business-plan', 'standard-operating-procedure', 'company-policy-pack', 'job-description',
+        'customer-service-procedure', 'business-continuity-plan', 'company-profile', 'sales-proposal', 'business-letter',
+        'customer-terms-and-conditions',
+    ];
+
+    public function test_the_migration_published_the_library(): void
+    {
+        // RefreshDatabase ran every migration; nothing was seeded by hand.
+        $keys = DocumentTemplate::where('is_global', true)->pluck('template_key')->all();
+
+        foreach ([...self::NEW_TEMPLATES, 'monthly-production-report', 'safety-incident-report', 'board-memorandum'] as $key) {
+            $this->assertContains($key, $keys);
+        }
+        $this->assertSame(13, DocumentTemplate::where('is_global', true)->count());
+        $this->assertSame(13, DocumentTemplate::where('status', 'published')->count(), 'built-ins are published, with no review step');
+    }
+
+    public function test_the_migration_can_run_twice(): void
+    {
+        $migration = require database_path('migrations/2026_12_16_000002_publish_the_built_in_template_library.php');
+        $before = DocumentTemplate::orderBy('id')->get()->map->only(['id', 'template_key', 'updated_at', 'content'])->all();
+
+        $migration->up();
+        $migration->up();
+
+        $this->assertSame(13, DocumentTemplate::count());
+        $this->assertEquals($before, DocumentTemplate::orderBy('id')->get()->map->only(['id', 'template_key', 'updated_at', 'content'])->all());
+    }
+
+    public function test_the_seeder_adopts_a_row_made_before_the_key_existed(): void
+    {
+        $old = DocumentTemplate::where('template_key', 'board-memorandum')->sole();
+        $old->forceFill(['template_key' => null, 'status' => null, 'owner' => null])->save();
+
+        $this->seed(StarterTemplateSeeder::class);
+
+        $this->assertSame(13, DocumentTemplate::count(), 'found by name once, not made twice');
+        $this->assertSame('board-memorandum', $old->fresh()->template_key);
+        $this->assertSame('InfoDot library', $old->fresh()->owner);
+    }
+
+    public function test_every_global_built_in_carries_the_full_standard(): void
+    {
+        // The four general templates are made only when an account exists; with one, they carry the standard too.
+        User::factory()->withPersonalTeam()->create();
+        $this->seed(DocumentTemplateSeeder::class);
+
+        $globals = DocumentTemplate::where('is_global', true)->get();
+        $this->assertCount(17, $globals);
+
+        foreach ($globals as $template) {
+            $name = $template->name;
+            $this->assertSame(Str::slug($name), $template->template_key, "{$name}: key");
+            $this->assertNotEmpty($template->version, "{$name}: version");
+            $this->assertContains($template->status, DocumentTemplate::STATUSES, "{$name}: status");
+            $this->assertNotEmpty($template->owner, "{$name}: owner");
+            $this->assertSame(StarterTemplateSeeder::REVIEWED_ON, $template->reviewed_on?->toDateString(), "{$name}: reviewed");
+            $this->assertSame($template->reviewed_on?->copy()->addMonths(12)->toDateString(), $template->review_due_on?->toDateString(), "{$name}: due in 12 months");
+            $this->assertArrayHasKey((string) $template->jurisdiction, DocumentTemplate::JURISDICTIONS, "{$name}: jurisdiction");
+            $this->assertNotEmpty($template->qa_status, "{$name}: QA");
+            $this->assertIsArray($template->processes, "{$name}: processes");
+            $this->assertIsArray($template->stages, "{$name}: stages");
+            $this->assertEmpty(array_diff($template->stages, ['start', 'manage', 'grow']), "{$name}: stages are start, manage or grow");
+            $this->assertFalse($template->sample_data, "{$name}: sample data");
+        }
+    }
+
+    public function test_the_new_templates_carry_their_processes_stages_and_notices(): void
+    {
+        $byKey = DocumentTemplate::whereIn('template_key', self::NEW_TEMPLATES)->get()->keyBy('template_key');
+
+        $this->assertSame(['writing-a-one-page-business-plan'], $byKey['one-page-business-plan']->processes);
+        $this->assertSame(['handling-a-customer-complaint', 'answering-a-customer-enquiry'], $byKey['customer-service-procedure']->processes);
+        $this->assertSame(['start', 'grow'], $byKey['sales-proposal']->stages);
+
+        foreach (['company-policy-pack', 'job-description', 'customer-terms-and-conditions'] as $legal) {
+            $this->assertSame('A starting point, not legal advice.', $byKey[$legal]->notice);
+            $this->assertStringContainsString('A starting point, not legal advice.', strip_tags((string) $byKey[$legal]->content), 'the document made from it carries the line too');
+        }
+        foreach ($byKey as $key => $template) {
+            $this->assertSame('InfoDot library', $template->owner);
+            $this->assertSame('published', $template->status);
+            if (! in_array($key, ['standard-operating-procedure', 'business-letter'], true)) {
+                $this->assertSame('ZA', $template->jurisdiction, $key);
+            }
+        }
+    }
+
+    public function test_every_template_file_imports_as_valid_dot_doc_json_and_reads_plainly(): void
+    {
+        $seeder = app(StarterTemplateSeeder::class);
+        $schema = app(DocumentSchema::class);
+
+        foreach (StarterTemplateSeeder::TEMPLATES as $template) {
+            $json = $seeder->json($template['file']);
+            $this->assertSame([], $schema->validate($json), $template['file']);
+            $this->assertSame($json, $schema->normalise($schema->ensureIds($json)), "{$template['file']}: nothing for the editor to repair");
+            $this->assertSame($template['key'], Str::slug($template['name']), 'the key is the name as a slug, as InfoDot links name it');
+
+            if (in_array($template['key'], self::NEW_TEMPLATES, true)) {
+                $markdown = (string) file_get_contents(resource_path('templates/'.$template['file']));
+                $this->assertDoesNotMatchRegularExpression('/[\x{2014}\x{2013}]/u', $markdown, "{$template['file']}: no long dashes");
+                $this->assertStringNotContainsString('$', $markdown, "{$template['file']}: money is in rand");
+                $this->assertDoesNotMatchRegularExpression('/\bfree\b/i', $markdown, "{$template['file']}: never says free");
+                $this->assertDoesNotMatchRegularExpression('/^#.*\{\{/m', $markdown, "{$template['file']}: no variable in a heading (the outline shows it unresolved)");
+            }
+        }
+    }
+
+    public function test_the_project_proposal_budget_is_in_rand(): void
+    {
+        User::factory()->withPersonalTeam()->create();
+        $this->seed(DocumentTemplateSeeder::class);
+        $proposal = DocumentTemplate::where('template_key', 'project-proposal')->sole();
+
+        $this->assertStringNotContainsString('$', (string) $proposal->content);
+        $this->assertStringContainsString('R[amount]', (string) $proposal->content);
+
+        // A row already in a database from before is brought up to date by the migration's upgrade.
+        $proposal->forceFill(['content' => str_replace('R[amount]', '$[amount]', (string) $proposal->content), 'template_key' => null])->save();
+        DocumentTemplateSeeder::upgradeExisting();
+        $this->assertStringNotContainsString('$', (string) $proposal->fresh()->content);
+        $this->assertSame(17, DocumentTemplate::count(), 'the upgrade never makes a template');
+    }
+
+    public function test_a_retired_built_in_is_hidden_everywhere_and_team_templates_still_show(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $retired = DocumentTemplate::where('template_key', 'business-letter')->sole();
+        $retired->forceFill(['status' => DocumentTemplate::RETIRED])->save();
+        $own = DocumentTemplate::create(['name' => 'Our own letter', 'category' => 'letter', 'content' => '<p>x</p>', 'team_id' => $user->currentTeam->id, 'created_by' => $user->id]);
+
+        $visible = DocumentTemplate::visibleTo($user)->pluck('id');
+        $this->assertNotContains($retired->id, $visible);
+        $this->assertContains($own->id, $visible, 'a template with no status is not retired');
+
+        Livewire::actingAs($user)->test(TemplateGallery::class)->set('show', true)
+            ->assertDontSee('Business letter')
+            ->assertSee('Our own letter');
+        $this->assertNull(DocsWorkReceiver::builtIn('business-letter'));
+        Livewire::actingAs($user)->withQueryParams(['gallery' => 1, 'template' => 'business-letter'])->test(TemplateGallery::class)
+            ->assertSet('suggestedId', null);
+        $this->assertThrows(fn () => Livewire::actingAs($user)->test(TemplateGallery::class)->call('useTemplate', $retired->id), ModelNotFoundException::class);
+        Livewire::actingAs($user)->test(Index::class)->call('openSmartSave')
+            ->assertDontSee('<option value="'.$retired->id.'">', false);
+    }
+
+    public function test_the_gallery_shows_the_jurisdiction_and_the_notice(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+
+        Livewire::actingAs($user)->test(TemplateGallery::class)->set('show', true)
+            ->assertSee('Customer terms and conditions')
+            ->assertSee('South Africa · A starting point, not legal advice.')
+            ->assertSee('Policy');
+    }
+}

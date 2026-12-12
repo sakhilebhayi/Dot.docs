@@ -28,6 +28,34 @@
         <p class="note">Only {{ $teamName }}’s owner and admins can change the brand.</p>
     @endunless
 
+    {{-- W3: the InfoDot business profile can fill what is empty here, after the person has seen the values. --}}
+    @if ($canEdit)
+        @php($infodot = $this->fromInfoDot)
+        @if ($infodot['values'] !== [] || $infodot['logo'])
+            <section class="panel" aria-labelledby="brand-from-infodot">
+                <div class="panel-head"><h2 class="section-title" id="brand-from-infodot">From your InfoDot business profile</h2></div>
+                <div class="panel-body">
+                    <p class="field-hint u-mt-0">These fields are empty here. Using them fills the form; nothing is saved until you save the brand.</p>
+                    <dl class="company-card">
+                        @foreach ($infodot['values'] as $field => $value)
+                            <dt>{{ $infodot['labels'][$field] }}</dt>
+                            <dd>{{ $value }}</dd>
+                        @endforeach
+                        @if ($infodot['logo'])
+                            <dt>Logo</dt>
+                            <dd>The logo on your InfoDot profile</dd>
+                        @endif
+                    </dl>
+                    <div class="toolbar u-mt-3">
+                        <button type="button" class="btn" wire:click="useInfoDotDetails" wire:loading.attr="disabled" wire:target="useInfoDotDetails">Use these details</button>
+                    </div>
+                </div>
+            </section>
+        @elseif ($infodot['unreachable'])
+            <p class="note">InfoDot could not be reached just now, so details from your business profile are not shown.</p>
+        @endif
+    @endif
+
     {{-- The letterhead and a heading as a page would show them. --}}
     <section class="panel" aria-labelledby="brand-preview">
         <div class="panel-head">
@@ -77,6 +105,9 @@
                     @endif
                 </div>
                 <p class="field-hint">PNG, JPEG or WebP, up to 1 MB. A wide logo on a transparent background prints best.</p>
+                @if ($logoIsFromInfoDot)
+                    <p class="field-hint">The logo from your InfoDot profile is in the preview. It is added when you save the brand.</p>
+                @endif
                 @error('logo') <p class="field-error" id="brand-logo-error" role="alert">{{ $message }}</p> @enderror
             </div>
         </fieldset>
@@ -118,7 +149,7 @@
         <div class="panel-head"><h2 class="section-title" id="brand-contact-line">Contact line</h2></div>
         <fieldset class="brand-fields panel-body" @disabled(! $canEdit)>
             <div class="brand-grid">
-                @foreach (['address' => ['Address', 'text', 200], 'phone' => ['Phone', 'tel', 40], 'email' => ['Email', 'email', 120], 'website' => ['Website', 'url', 200]] as $field => [$label, $type, $max])
+                @foreach (['address' => ['Address', 'text', 200], 'phone' => ['Phone', 'tel', 40], 'email' => ['Email', 'email', 120], 'website' => ['Website', 'url', 200], 'registration' => ['Registration number', 'text', 40], 'vat' => ['VAT number', 'text', 20]] as $field => [$label, $type, $max])
                     <div class="field-row">
                         <label class="field-label" for="brand-{{ $field }}">{{ $label }}</label>
                         <input id="brand-{{ $field }}" type="{{ $type }}" class="field" wire:model.blur="{{ $field }}" maxlength="{{ $max }}" @error($field) aria-invalid="true" aria-describedby="brand-{{ $field }}-error" @enderror>
