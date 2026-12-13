@@ -24,6 +24,6 @@
                 aria-label="Preview {{ $template->name }}">Preview</button>
         <button type="button" class="btn btn-sm btn-primary"
                 wire:click="useTemplate({{ $template->id }})" wire:loading.attr="disabled"
-                aria-label="Use {{ $template->name }}">Use it</button>
+                aria-label="Use it: {{ $template->name }}">Use it</button>
     </span>
 </li>
