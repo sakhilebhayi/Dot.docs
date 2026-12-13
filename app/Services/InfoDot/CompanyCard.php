@@ -150,7 +150,7 @@ class CompanyCard
      *
      * @return array{0: string, 1: string}|null
      */
-    private static function ids(User $user, Team $team): ?array
+    public static function ids(User $user, Team $team): ?array
     {
         $person = (string) $user->infodot_user_uuid;
         $company = (string) $team->infodot_team_uuid;

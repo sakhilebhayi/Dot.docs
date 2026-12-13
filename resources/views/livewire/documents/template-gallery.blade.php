@@ -33,6 +33,19 @@
                                 @include('documents._template-row', ['template' => $this->suggested, 'key' => 'suggested', 'note' => 'Suggested for the process step you came from.'])
                             </ul>
                         @endif
+                        @if (trim($search) === '' && $activeCategory === 'all' && $this->forYourBusiness->isNotEmpty())
+                            @php $journey = $this->journey; @endphp
+                            <h3 class="list-heading" id="gallery-for-you">For your business</h3>
+                            <p class="list-heading-why" id="gallery-for-you-why">
+                                Your business is in the {{ $journey['stage_name'] }} stage on InfoDot{{ $journey['level'] && $journey['level_name'] ? ', level '.$journey['level'].': '.$journey['level_name'] : '' }}.
+                                These templates are made for {{ Str::lcfirst(rtrim(\App\Services\InfoDot\CompanyJourney::STAGES[$journey['stage']], '.')) }}.
+                            </p>
+                            <ul class="list" aria-labelledby="gallery-for-you" aria-describedby="gallery-for-you-why">
+                                @foreach ($this->forYourBusiness as $template)
+                                    @include('documents._template-row', ['template' => $template, 'key' => 'for-you'])
+                                @endforeach
+                            </ul>
+                        @endif
                         @if (trim($search) === '' && $activeCategory === 'all' && $this->recent->isNotEmpty())
                             <h3 class="list-heading" id="gallery-recent">Recently used</h3>
                             <ul class="list" aria-labelledby="gallery-recent">
@@ -60,10 +73,11 @@
                                 @endif
                             </div>
                         @else
-                            @if (trim($search) === '' && $activeCategory === 'all' && $this->recent->isNotEmpty())
+                            @php $headed = trim($search) === '' && $activeCategory === 'all' && ($this->recent->isNotEmpty() || $this->forYourBusiness->isNotEmpty()); @endphp
+                            @if ($headed)
                                 <h3 class="list-heading" id="gallery-all">Every template</h3>
                             @endif
-                            <ul class="list" @if (trim($search) === '' && $activeCategory === 'all' && $this->recent->isNotEmpty()) aria-labelledby="gallery-all" @else aria-label="Templates" @endif>
+                            <ul class="list" @if ($headed) aria-labelledby="gallery-all" @else aria-label="Templates" @endif>
                                 @foreach ($this->templates as $template)
                                     @include('documents._template-row', ['template' => $template, 'key' => 'all'])
                                 @endforeach
