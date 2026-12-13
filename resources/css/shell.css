@@ -3478,3 +3478,139 @@ button.list-row {
 }
 
 .panel-inset { margin: var(--s3) var(--s4) 0 !important; }
+
+/* ---- Template gallery: search, recently used and the preview pane (connected template library T5) ------------- */
+
+.gallery.is-previewing {
+    width: min(1180px, 100%);
+}
+
+.gallery-filters {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+}
+
+.gallery-filters .dsr-filter {
+    flex: 1 1 16rem;
+    max-width: 22rem;
+}
+
+.gallery-filters .toolbar {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+}
+
+.gallery-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.gallery.is-previewing .gallery-body {
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+}
+
+.gallery-list {
+    min-height: 0;
+}
+
+.list-heading {
+    margin: var(--s4) var(--s4) 0;
+    font-size: var(--t-micro);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--ink-soft);
+}
+
+.gallery .list-key {
+    white-space: normal;
+}
+
+.list-row.is-previewed {
+    background: var(--accent-soft);
+}
+
+.template-row-actions {
+    flex: none;
+    display: flex;
+    gap: var(--s2);
+}
+
+.gallery-preview {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--ground);
+}
+
+.gallery-preview-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2) var(--s3);
+    padding: var(--s3) var(--s4);
+    background: var(--surface-raised);
+}
+
+.gallery-preview-name {
+    flex: 1 1 12rem;
+    min-width: 0;
+}
+
+.gallery-preview-frame {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 56vh;
+    border: 0;
+    background: var(--ground);
+}
+
+/* Below 900px the preview is the sheet: the list steps aside until "Back to the list". */
+@media (max-width: 899px) {
+    .gallery.is-previewing .gallery-body {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .gallery.is-previewing .gallery-list {
+        display: none;
+    }
+
+    .gallery .list-row {
+        flex-wrap: wrap;
+    }
+
+    .gallery .list-key {
+        flex-basis: 100%;
+    }
+
+    .template-row-actions {
+        margin-left: auto;
+    }
+
+    .gallery-filters .dsr-filter {
+        max-width: none;
+    }
+
+    .gallery-filters .toolbar {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        padding-bottom: var(--s1);
+    }
+
+    .gallery-filters .tag {
+        flex: none;
+    }
+}
+
+/* The preview frame's own page: only the paper, scaled to the frame (an A4 sheet is 210mm, about 794px). */
+.template-preview .canvas {
+    min-height: 100vh;
+    padding: var(--s4);
+}
+
+@media (max-width: 829px) { .template-preview .paper { zoom: 0.75; } }
+@media (max-width: 639px) { .template-preview .paper { zoom: 0.6; } }
+@media (max-width: 519px) { .template-preview .paper { zoom: 0.45; } }
+@media (max-width: 399px) { .template-preview .paper { zoom: 0.38; } }

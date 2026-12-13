@@ -8,7 +8,9 @@ use App\Models\Team;
 use App\Services\InfoDot\CompanyVariables;
 use App\Support\SignedIn;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
@@ -22,6 +24,15 @@ class TemplateGallery extends Component
     public bool $show = false;
 
     public string $activeCategory = 'all';
+
+    /** T5: words to find a template by (its name, description or category), with the category tabs. */
+    public string $search = '';
+
+    /** T5: the template shown in the preview pane, if any. Re-read through visibleTo() on every render, so a guessed id shows nothing. */
+    public ?int $previewId = null;
+
+    /** How many templates the "Recently used" row shows. */
+    public const RECENT = 4;
 
     /** "Fill in my business details": the company details go into the new document's variables (W3). On by default. */
     public bool $fillCompanyDetails = true;
@@ -69,6 +80,55 @@ class TemplateGallery extends Component
     public function close(): void
     {
         $this->show = false;
+        $this->previewId = null;
+    }
+
+    public function preview(int $templateId): void
+    {
+        $this->previewId = $templateId;
+    }
+
+    public function closePreview(): void
+    {
+        $this->previewId = null;
+    }
+
+    public function clearFilters(): void
+    {
+        $this->search = '';
+        $this->activeCategory = 'all';
+    }
+
+    /** The template in the preview pane: visible to this person and not retired, otherwise none. */
+    #[Computed]
+    public function previewed(): ?DocumentTemplate
+    {
+        return $this->previewId === null ? null
+            : DocumentTemplate::query()->visibleTo($this->actor())->whereKey($this->previewId)->first();
+    }
+
+    /**
+     * The templates this person last started a document from, newest first, still visible to them now (a template
+     * since retired, deleted or no longer shared with their company drops out). Shown only while nothing is filtered.
+     *
+     * @return Collection<int, DocumentTemplate>
+     */
+    #[Computed]
+    public function recent(): Collection
+    {
+        $user = $this->actor();
+
+        $ids = DB::table('document_template_uses')->where('user_id', $user->id)
+            ->orderByDesc('used_at')->orderByDesc('id')->limit(self::RECENT * 3)->pluck('document_template_id')->all();
+
+        if ($ids === []) {
+            return new Collection;
+        }
+
+        $order = array_flip($ids);
+
+        return DocumentTemplate::query()->visibleTo($user)->whereIn('id', $ids)->get()
+            ->sortBy(fn (DocumentTemplate $template) => $order[$template->id])->take(self::RECENT)->values();
     }
 
     /** @return array<mixed> */
@@ -84,9 +144,19 @@ class TemplateGallery extends Component
     {
         $user = $this->actor();
 
+        $words = trim($this->search);
+
         return DocumentTemplate::query()
             ->visibleTo($user)
             ->when($this->activeCategory !== 'all', fn ($q) => $q->where('category', $this->activeCategory))
+            ->when($words !== '', function (Builder $q) use ($words) {
+                foreach (preg_split('/\s+/', mb_substr($words, 0, 80)) ?: [] as $word) {
+                    $like = '%'.addcslashes(mb_strtolower($word), '%_\\').'%';
+                    $q->where(fn (Builder $w) => $w->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$like])
+                        ->orWhereRaw("LOWER(COALESCE(description, '')) LIKE ? ESCAPE '\\'", [$like])
+                        ->orWhereRaw("LOWER(category) LIKE ? ESCAPE '\\'", [$like]));
+                }
+            })
             ->orderBy('is_global', 'desc')
             ->orderBy('name')
             ->get();
@@ -137,6 +207,13 @@ class TemplateGallery extends Component
         }
 
         $document = app(DocumentStore::class)->create($user, $template->name, $json, $attrs);
+
+        // T5: remembered for this person's "Recently used" row. One row per person and template, moved forward.
+        DB::table('document_template_uses')->upsert(
+            [['user_id' => $user->id, 'document_template_id' => $template->id, 'used_at' => now()]],
+            ['user_id', 'document_template_id'],
+            ['used_at'],
+        );
 
         $this->redirect(route('documents.edit', $document->uuid), navigate: true);
     }
