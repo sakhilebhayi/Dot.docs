@@ -5,6 +5,7 @@ namespace App\Livewire\Documents;
 use App\Documents\DocumentStore;
 use App\Models\DocumentTemplate;
 use App\Models\Team;
+use App\Services\InfoDot\CompanyJourney;
 use App\Services\InfoDot\CompanyVariables;
 use App\Support\SignedIn;
 use Illuminate\Contracts\View\View;
@@ -51,6 +52,9 @@ class TemplateGallery extends Component
 
     /** How many templates the "Recently used" row shows. */
     public const RECENT = 4;
+
+    /** How many templates the "For your business" row shows. */
+    public const FOR_YOUR_BUSINESS = 3;
 
     /** "Fill in my business details": the company details go into the new document's variables (W3). On by default. */
     public bool $fillCompanyDetails = true;
@@ -282,6 +286,44 @@ class TemplateGallery extends Component
 
         return DocumentTemplate::query()->visibleTo($user)->whereIn('id', $ids)->get()
             ->sortBy(fn (DocumentTemplate $template) => $order[$template->id])->take(self::RECENT)->values();
+    }
+
+    /**
+     * Where the company the person stands in is on its InfoDot journey, or null (no company, not linked, InfoDot out of
+     * reach). Read from the cached person context, so the gallery never waits on InfoDot for it.
+     *
+     * @return array{stage: string, stage_name: string, level: int|null, level_name: string|null}|null
+     */
+    #[Computed]
+    public function journey(): ?array
+    {
+        $team = $this->actor()->currentTeam;
+
+        return $team instanceof Team ? app(CompanyJourney::class)->for($this->actor(), $team) : null;
+    }
+
+    /**
+     * "For your business": a few built-in templates for the company's journey stage, those made for that stage alone
+     * first, then by name. Empty when the stage is unknown. Shown only while nothing is filtered.
+     *
+     * @return Collection<int, DocumentTemplate>
+     */
+    #[Computed]
+    public function forYourBusiness(): Collection
+    {
+        $stage = $this->journey['stage'] ?? null;
+
+        if ($stage === null) {
+            return new Collection;
+        }
+
+        return DocumentTemplate::query()->visibleTo($this->actor())->where('is_global', true)->get()
+            ->filter(fn (DocumentTemplate $template) => in_array($stage, (array) $template->stages, true))
+            ->sortBy([
+                fn (DocumentTemplate $a, DocumentTemplate $b) => count((array) $a->stages) <=> count((array) $b->stages),
+                fn (DocumentTemplate $a, DocumentTemplate $b) => strcmp($a->name, $b->name),
+            ])
+            ->take(self::FOR_YOUR_BUSINESS)->values();
     }
 
     /** @return array<mixed> */

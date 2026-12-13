@@ -3523,6 +3523,14 @@ button.list-row {
     color: var(--ink-soft);
 }
 
+.list-heading-why {
+    margin: var(--s1) var(--s4) 0;
+    max-width: 64ch;
+    font-size: var(--t-micro);
+    line-height: 1.5;
+    color: var(--ink-soft);
+}
+
 .gallery .list-key {
     white-space: normal;
 }
