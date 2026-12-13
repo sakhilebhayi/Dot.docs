@@ -9,6 +9,7 @@ use App\Services\HtmlSanitizer;
 use App\Support\SignedIn;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Validation\Rule;
 use Livewire\Component;
 
 class SaveAsTemplate extends Component
@@ -28,8 +29,8 @@ class SaveAsTemplate extends Component
 
     public bool $shareWithTeam = false;
 
-    /** @var array<mixed> */
-    public array $categories = ['general', 'resume', 'proposal', 'notes', 'blog', 'report'];
+    /** @var list<string> */
+    public array $categories = DocumentTemplate::CATEGORIES;
 
     public function mount(Document $document): void
     {
@@ -48,7 +49,7 @@ class SaveAsTemplate extends Component
 
         $this->validate([
             'name' => 'required|string|max:255',
-            'category' => 'required|in:general,resume,proposal,notes,blog,report',
+            'category' => ['required', Rule::in(DocumentTemplate::CATEGORIES)],
             'description' => 'nullable|string|max:500',
         ]);
 

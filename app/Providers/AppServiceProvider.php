@@ -5,11 +5,13 @@ namespace App\Providers;
 use App\Http\Middleware\EnsureCompanyEntitled;
 use App\Mail\Delivery\MailDeliveryListener;
 use App\Models\Document;
+use App\Models\DocumentTemplate;
 use App\Models\Files\File;
 use App\Models\Files\Folder;
 use App\Models\Files\Obj;
 use App\Observers\DocumentObserver;
 use App\Observers\InfoDotResourceObserver;
+use App\Policies\DocumentTemplatePolicy;
 use App\Policies\ObjPolicy;
 use App\Search\FullTextIndex;
 use App\Services\InfoDot\DocsSummary;
@@ -106,6 +108,8 @@ class AppServiceProvider extends ServiceProvider
         // Registered rather than discovered: App\Models\Files\Obj sits one
         // namespace deeper than the convention Laravel guesses from.
         Gate::policy(Obj::class, ObjPolicy::class);
+        // T5: who may copy, edit or delete a template. Registered beside Obj's so the rule is found in one place.
+        Gate::policy(DocumentTemplate::class, DocumentTemplatePolicy::class);
 
         // Guards the password-unlock POST on both public read surfaces
         // (/shared/{uuid} and /d/{slug} — see .ai/rules/publishing.md).

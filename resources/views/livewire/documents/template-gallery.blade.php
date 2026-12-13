@@ -20,6 +20,9 @@
 
                 <div class="gallery-body">
                     <div class="sheet-body u-p-0 gallery-list">
+                        @if ($notice && ! $this->previewed)
+                            <p class="note gallery-preview-note" role="status">{{ $notice }}</p>
+                        @endif
                         @if ($this->companyDetails['values'] !== [] || $this->companyDetails['unreachable'])
                             <div class="panel-inset">
                                 @include('documents._company-details', ['details' => $this->companyDetails, 'id' => 'gallery-company', 'hint' => 'Each template takes the details it uses. Anything missing is left as a placeholder in the document.'])
@@ -69,6 +72,10 @@
                     </div>
 
                     @if ($previewed = $this->previewed)
+                        @php
+                            $canManage = $this->canManage($previewed);
+                            $copyTarget = $previewed->is_global ? $this->copyTarget($previewed) : null;
+                        @endphp
                         <section class="gallery-preview" aria-labelledby="gallery-preview-title" wire:key="preview-{{ $previewed->id }}">
                             <div class="gallery-preview-head">
                                 <div class="gallery-preview-name">
@@ -78,8 +85,56 @@
                                     @endif
                                 </div>
                                 <button type="button" class="btn btn-quiet btn-sm" wire:click="closePreview">Back to the list</button>
+                                @if ($copyTarget)
+                                    <button type="button" class="btn btn-sm" wire:click="copyToCompany({{ $previewed->id }})" wire:loading.attr="disabled">Copy for {{ $copyTarget->name }}</button>
+                                @endif
+                                @if ($canManage && $editingId !== $previewed->id && $confirmingDeleteId !== $previewed->id)
+                                    <button type="button" class="btn btn-sm" wire:click="startEditing({{ $previewed->id }})">Edit details</button>
+                                    <button type="button" class="btn btn-quiet btn-sm" wire:click="askToDelete({{ $previewed->id }})">Delete</button>
+                                @endif
                                 <button type="button" class="btn btn-sm btn-primary" wire:click="useTemplate({{ $previewed->id }})" wire:loading.attr="disabled">Use it</button>
                             </div>
+
+                            @if ($notice)
+                                <p class="note gallery-preview-note" role="status">{{ $notice }}</p>
+                            @endif
+
+                            @if ($canManage && $editingId === $previewed->id)
+                                <form class="gallery-preview-edit" wire:submit="saveDetails" aria-label="Edit the template's details">
+                                    <div class="field-row u-mt-0">
+                                        <label class="field-label" for="tpl-edit-name">Template name</label>
+                                        <input id="tpl-edit-name" wire:model="editName" type="text" class="field" maxlength="255" @error('editName') aria-invalid="true" aria-describedby="tpl-edit-name-error" @enderror />
+                                        <p class="field-error" id="tpl-edit-name-error" role="alert">@error('editName'){{ $message }}@enderror</p>
+                                    </div>
+                                    <div class="field-row">
+                                        <label class="field-label" for="tpl-edit-category">Category</label>
+                                        <select id="tpl-edit-category" wire:model="editCategory" class="field">
+                                            @foreach (\App\Models\DocumentTemplate::CATEGORIES as $cat)
+                                                <option value="{{ $cat }}">{{ ucfirst($cat) }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    <div class="field-row">
+                                        <label class="field-label" for="tpl-edit-description">Description</label>
+                                        <textarea id="tpl-edit-description" wire:model="editDescription" rows="2" class="field" maxlength="500"
+                                                  placeholder="When would somebody reach for this one?" @error('editDescription') aria-invalid="true" aria-describedby="tpl-edit-description-error" @enderror></textarea>
+                                        <p class="field-error" id="tpl-edit-description-error" role="alert">@error('editDescription'){{ $message }}@enderror</p>
+                                    </div>
+                                    <div class="gallery-preview-edit-actions">
+                                        <button type="submit" class="btn btn-sm">Save details</button>
+                                        <button type="button" class="btn btn-quiet btn-sm" wire:click="cancelEditing">Cancel</button>
+                                    </div>
+                                </form>
+                            @endif
+
+                            @if ($canManage && $confirmingDeleteId === $previewed->id)
+                                <div class="note gallery-preview-note" role="alertdialog" aria-labelledby="tpl-delete-question">
+                                    <span id="tpl-delete-question">Delete “{{ $previewed->name }}” for everyone who uses it? Documents already made from it stay as they are.</span>
+                                    <button type="button" class="btn btn-sm btn-danger" wire:click="deleteTemplate">Delete it</button>
+                                    <button type="button" class="btn btn-quiet btn-sm" wire:click="cancelDelete">Keep it</button>
+                                </div>
+                            @endif
+
                             <iframe class="gallery-preview-frame" src="{{ route('templates.preview', $previewed->id) }}"
                                     title="Preview of {{ $previewed->name }}" loading="lazy"></iframe>
                         </section>

@@ -10,8 +10,10 @@ use App\Support\SignedIn;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
@@ -19,6 +21,7 @@ use Livewire\Component;
 
 class TemplateGallery extends Component
 {
+    use AuthorizesRequests;
     use SignedIn;
 
     public bool $show = false;
@@ -30,6 +33,21 @@ class TemplateGallery extends Component
 
     /** T5: the template shown in the preview pane, if any. Re-read through visibleTo() on every render, so a guessed id shows nothing. */
     public ?int $previewId = null;
+
+    /** T5: the company template whose details are open for editing in the preview pane. */
+    public ?int $editingId = null;
+
+    public string $editName = '';
+
+    public string $editCategory = 'general';
+
+    public string $editDescription = '';
+
+    /** T5: the company template waiting for its delete to be confirmed. */
+    public ?int $confirmingDeleteId = null;
+
+    /** What the last copy, edit or delete did, said once in the preview pane or above the list. */
+    public ?string $notice = null;
 
     /** How many templates the "Recently used" row shows. */
     public const RECENT = 4;
@@ -86,11 +104,146 @@ class TemplateGallery extends Component
     public function preview(int $templateId): void
     {
         $this->previewId = $templateId;
+        $this->editingId = null;
+        $this->confirmingDeleteId = null;
+        $this->notice = null;
     }
 
     public function closePreview(): void
     {
         $this->previewId = null;
+        $this->editingId = null;
+        $this->confirmingDeleteId = null;
+    }
+
+    /** May this person rename, describe, recategorise or delete the template (DocumentTemplatePolicy)? */
+    public function canManage(DocumentTemplate $template): bool
+    {
+        return $this->actor()->can('manage', $template);
+    }
+
+    /** The company a copy would go into, when this person may make one there: the company they stand in. */
+    public function copyTarget(DocumentTemplate $template): ?Team
+    {
+        $team = $this->actor()->currentTeam;
+
+        return $team instanceof Team && $this->actor()->can('copyInto', [$template, $team]) ? $team : null;
+    }
+
+    /**
+     * T5, the business level: a built-in template copied into the company the person stands in, as the company's own.
+     * The built-in is not changed. The copy keeps the content, style, page setup and the standard's place, notice and
+     * processes, but no template key (the seeders only ever find built-ins by it) and no review status (a company's
+     * template is the company's to keep current).
+     */
+    public function copyToCompany(int $templateId): void
+    {
+        $user = $this->actor();
+        $template = DocumentTemplate::query()->visibleTo($user)->where('is_global', true)->whereKey($templateId)->firstOrFail();
+        $team = $user->currentTeam;
+        abort_unless($team instanceof Team, 403);
+        $this->authorize('copyInto', [$template, $team]);
+
+        $copy = DocumentTemplate::create([
+            'name' => $template->name,
+            'category' => $template->category,
+            'description' => $template->description,
+            'content' => $template->content,
+            'content_json' => $template->contentJson(),
+            'style_key' => $template->style_key,
+            'page_setup' => $template->page_setup,
+            'jurisdiction' => $template->jurisdiction,
+            'notice' => $template->notice,
+            'processes' => $template->processes,
+            'stages' => $template->stages,
+            'sample_data' => $template->sample_data,
+            'is_global' => false,
+            'team_id' => $team->id,
+            'created_by' => $user->id,
+        ]);
+
+        $this->previewId = $copy->id;
+        $this->startEditing($copy->id);
+        $this->notice = 'Copied for '.$team->name.'. Give it a name your team will recognise; the built-in stays as it was.';
+    }
+
+    public function startEditing(int $templateId): void
+    {
+        $template = $this->manageable($templateId);
+
+        $this->editingId = $template->id;
+        $this->editName = $template->name;
+        $this->editCategory = in_array($template->category, DocumentTemplate::CATEGORIES, true) ? $template->category : 'general';
+        $this->editDescription = (string) $template->description;
+        $this->confirmingDeleteId = null;
+        $this->notice = null;
+    }
+
+    public function cancelEditing(): void
+    {
+        $this->editingId = null;
+        $this->resetValidation();
+    }
+
+    public function saveDetails(): void
+    {
+        if ($this->editingId === null) {
+            return;
+        }
+
+        $template = $this->manageable($this->editingId);
+
+        $this->validate([
+            'editName' => ['required', 'string', 'max:255'],
+            'editCategory' => ['required', Rule::in(DocumentTemplate::CATEGORIES)],
+            'editDescription' => ['nullable', 'string', 'max:500'],
+        ], [], ['editName' => 'name', 'editCategory' => 'category', 'editDescription' => 'description']);
+
+        $template->update([
+            'name' => trim($this->editName),
+            'category' => $this->editCategory,
+            'description' => trim($this->editDescription) === '' ? null : trim($this->editDescription),
+        ]);
+
+        $this->editingId = null;
+        $this->notice = 'Saved. Documents already made from it are not changed.';
+    }
+
+    public function askToDelete(int $templateId): void
+    {
+        $this->confirmingDeleteId = $this->manageable($templateId)->id;
+        $this->editingId = null;
+        $this->notice = null;
+    }
+
+    public function cancelDelete(): void
+    {
+        $this->confirmingDeleteId = null;
+    }
+
+    /** Deletes a company's or a person's own template. Documents made from it are separate copies and stay. */
+    public function deleteTemplate(): void
+    {
+        if ($this->confirmingDeleteId === null) {
+            return;
+        }
+
+        $template = $this->manageable($this->confirmingDeleteId);
+        $name = $template->name;
+        $template->delete();
+
+        $this->confirmingDeleteId = null;
+        $this->previewId = null;
+        $this->notice = '“'.$name.'” was deleted. Documents made from it stay as they are.';
+    }
+
+    /** A template this person may see AND manage; another company's id is not found, a built-in is refused. */
+    private function manageable(int $templateId): DocumentTemplate
+    {
+        $template = DocumentTemplate::query()->visibleTo($this->actor())->whereKey($templateId)->firstOrFail();
+        $this->authorize('manage', $template);
+
+        return $template;
     }
 
     public function clearFilters(): void
@@ -135,7 +288,7 @@ class TemplateGallery extends Component
     #[Computed]
     public function categories(): array
     {
-        return ['all', 'report', 'proposal', 'plan', 'procedure', 'policy', 'people', 'letter', 'notes', 'resume', 'blog', 'general'];
+        return ['all', ...DocumentTemplate::CATEGORIES];
     }
 
     /** @return Collection<int, DocumentTemplate> */

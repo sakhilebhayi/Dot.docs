@@ -17,6 +17,10 @@
     <span class="list-val">{{ ucfirst($template->category) }}</span>
     @if ($template->is_global)
         <x-shell.status-word tone="good" word="Built in" />
+    @elseif ($template->team_id !== null)
+        <x-shell.status-word tone="idle" word="Company's own" />
+    @else
+        <x-shell.status-word tone="idle" word="Yours" />
     @endif
     <span class="template-row-actions">
         <button type="button" class="btn btn-sm" wire:click="preview({{ $template->id }})"
