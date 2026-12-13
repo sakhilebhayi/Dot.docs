@@ -3558,6 +3558,22 @@ button.list-row {
     min-width: 0;
 }
 
+.gallery-preview-note {
+    margin: var(--s3) var(--s4) 0;
+    flex-wrap: wrap;
+}
+
+.gallery-preview-edit {
+    padding: var(--s3) var(--s4);
+    background: var(--surface-raised);
+}
+
+.gallery-preview-edit-actions {
+    display: flex;
+    gap: var(--s2);
+    margin-top: var(--s3);
+}
+
 .gallery-preview-frame {
     flex: 1 1 auto;
     width: 100%;

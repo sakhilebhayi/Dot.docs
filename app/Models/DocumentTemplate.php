@@ -56,6 +56,14 @@ class DocumentTemplate extends Model
 
     public const RETIRED = 'retired';
 
+    /**
+     * The categories a template may be filed under: the gallery's tabs, "Save as a template" and a company's own edits
+     * all use this one list (T5; the save sheet used to accept only six of them).
+     *
+     * @var list<string>
+     */
+    public const CATEGORIES = ['report', 'proposal', 'plan', 'procedure', 'policy', 'people', 'letter', 'notes', 'resume', 'blog', 'general'];
+
     /** The places a template is written for, and how the gallery names them. */
     public const JURISDICTIONS = ['ZA' => 'South Africa', 'any' => 'Any country'];
 
