@@ -20,6 +20,7 @@ use App\Http\Controllers\LandingController;
 use App\Http\Controllers\MediaController;
 use App\Http\Controllers\PublishedDocumentController;
 use App\Http\Controllers\SchedulerProbeController;
+use App\Http\Controllers\TemplatePreviewController;
 use App\Http\Middleware\AuthenticateGuardian;
 use App\Http\Middleware\EnsureCompanyEntitled;
 use App\Http\Middleware\QuietSession;
@@ -193,6 +194,8 @@ Route::middleware([
     Route::get('/documents/{uuid}/settings', DocumentSettings::class)->name('documents.settings');
     Route::get('/documents/{uuid}/share', ShareManager::class)->name('documents.share');
     Route::get('/documents/{uuid}/history', VersionHistory::class)->name('documents.history');
+    // T5: a template drawn as a document for the gallery's preview frame. Found through visibleTo(); nothing is saved.
+    Route::get('/templates/{template}/preview', TemplatePreviewController::class)->whereNumber('template')->name('templates.preview');
 
     // Slash commands (user-level, not per-document)
     Route::get('/settings/slash-commands', SlashCommandManager::class)->name('slash-commands.index');

@@ -1,14 +1,16 @@
 <div>
     @if ($show)
         <div class="scrim" x-data x-trap.noscroll="true" x-on:keydown.escape.stop="$wire.close()" role="dialog" aria-modal="true" aria-labelledby="gallery-title" wire:click.self="close">
-            <div class="sheet sheet-wide">
+            <div class="sheet sheet-wide gallery{{ $this->previewed ? ' is-previewing' : '' }}">
                 <div class="sheet-head">
                     <h2 class="h-panel" id="gallery-title">Start from a template</h2>
                     <button type="button" class="btn btn-quiet btn-sm" wire:click="close">Close</button>
                 </div>
 
-                <div class="panel-head" role="group" aria-label="Template categories">
-                    <div class="toolbar">
+                <div class="panel-head gallery-filters">
+                    <x-dot.filter-search id="gallery-search" name="template-search" wire:model.live.debounce.250ms="search"
+                           placeholder="Find a template" label="Find a template by name, description or category" />
+                    <div class="toolbar" role="group" aria-label="Template categories">
                         @foreach ($this->categories as $cat)
                             <button type="button" class="tag" wire:click="$set('activeCategory', '{{ $cat }}')"
                                     aria-pressed="{{ $activeCategory === $cat ? 'true' : 'false' }}">{{ ucfirst($cat) }}</button>
@@ -16,59 +18,71 @@
                     </div>
                 </div>
 
-                <div class="sheet-body u-p-0">
-                    @if ($this->companyDetails['values'] !== [] || $this->companyDetails['unreachable'])
-                        <div class="panel-inset">
-                            @include('documents._company-details', ['details' => $this->companyDetails, 'id' => 'gallery-company', 'hint' => 'Each template takes the details it uses. Anything missing is left as a placeholder in the document.'])
-                        </div>
-                    @endif
-                    @if ($this->suggested)
-                        <ul class="list" aria-label="Suggested for your process step">
-                            <li class="list-row">
-                                <span class="list-key">
-                                    {{ $this->suggested->name }}
-                                    <span class="list-sub">Suggested for the process step you came from.</span>
-                                    @if ($this->suggested->jurisdictionLabel() || $this->suggested->notice)
-                                        <span class="list-sub">{{ collect([$this->suggested->jurisdictionLabel(), $this->suggested->notice])->filter()->implode(' · ') }}</span>
+                <div class="gallery-body">
+                    <div class="sheet-body u-p-0 gallery-list">
+                        @if ($this->companyDetails['values'] !== [] || $this->companyDetails['unreachable'])
+                            <div class="panel-inset">
+                                @include('documents._company-details', ['details' => $this->companyDetails, 'id' => 'gallery-company', 'hint' => 'Each template takes the details it uses. Anything missing is left as a placeholder in the document.'])
+                            </div>
+                        @endif
+                        @if ($this->suggested)
+                            <ul class="list" aria-label="Suggested for your process step">
+                                @include('documents._template-row', ['template' => $this->suggested, 'key' => 'suggested', 'note' => 'Suggested for the process step you came from.'])
+                            </ul>
+                        @endif
+                        @if (trim($search) === '' && $activeCategory === 'all' && $this->recent->isNotEmpty())
+                            <h3 class="list-heading" id="gallery-recent">Recently used</h3>
+                            <ul class="list" aria-labelledby="gallery-recent">
+                                @foreach ($this->recent as $template)
+                                    @include('documents._template-row', ['template' => $template, 'key' => 'recent'])
+                                @endforeach
+                            </ul>
+                        @endif
+                        @if ($this->templates->isEmpty())
+                            <div class="empty">
+                                <p class="empty-line">
+                                    @if (trim($search) !== '' && $activeCategory !== 'all')
+                                        No {{ $activeCategory }} template matches “{{ Str::limit(trim($search), 40) }}”.
+                                    @elseif (trim($search) !== '')
+                                        No template matches “{{ Str::limit(trim($search), 40) }}”.
+                                    @else
+                                        Nothing filed under {{ $activeCategory }} yet.
                                     @endif
-                                </span>
-                                <span class="list-val">{{ ucfirst($this->suggested->category) }}</span>
-                                <button type="button" class="btn btn-sm btn-primary"
-                                        wire:click="useTemplate({{ $this->suggested->id }})" wire:loading.attr="disabled">
-                                    Use it
-                                </button>
-                            </li>
-                        </ul>
-                    @endif
-                    @if ($this->templates->isEmpty())
-                        <div class="empty">
-                            <p class="empty-line">Nothing filed under {{ $activeCategory }} yet.</p>
-                            <button type="button" class="btn" wire:click="$set('activeCategory', 'all')">Show every template</button>
-                        </div>
-                    @else
-                        <ul class="list">
-                            @foreach ($this->templates as $template)
-                                <li class="list-row">
-                                    <span class="list-key">
-                                        {{ $template->name }}
-                                        <span class="list-sub">
-                                            {{ $template->description ?: Str::limit(strip_tags($template->content), 120) }}
-                                        </span>
-                                        @if ($template->jurisdictionLabel() || $template->notice)
-                                            <span class="list-sub">{{ collect([$template->jurisdictionLabel(), $template->notice])->filter()->implode(' · ') }}</span>
-                                        @endif
-                                    </span>
-                                    <span class="list-val">{{ ucfirst($template->category) }}</span>
-                                    @if ($template->is_global)
-                                        <x-shell.status-word tone="good" word="Built in" />
+                                </p>
+                                @if (trim($search) !== '')
+                                    <button type="button" class="btn" wire:click="$set('search', '')">Clear the search</button>
+                                @endif
+                                @if ($activeCategory !== 'all')
+                                    <button type="button" class="btn" wire:click="$set('activeCategory', 'all')">Show every category</button>
+                                @endif
+                            </div>
+                        @else
+                            @if (trim($search) === '' && $activeCategory === 'all' && $this->recent->isNotEmpty())
+                                <h3 class="list-heading" id="gallery-all">Every template</h3>
+                            @endif
+                            <ul class="list" @if (trim($search) === '' && $activeCategory === 'all' && $this->recent->isNotEmpty()) aria-labelledby="gallery-all" @else aria-label="Templates" @endif>
+                                @foreach ($this->templates as $template)
+                                    @include('documents._template-row', ['template' => $template, 'key' => 'all'])
+                                @endforeach
+                            </ul>
+                        @endif
+                    </div>
+
+                    @if ($previewed = $this->previewed)
+                        <section class="gallery-preview" aria-labelledby="gallery-preview-title" wire:key="preview-{{ $previewed->id }}">
+                            <div class="gallery-preview-head">
+                                <div class="gallery-preview-name">
+                                    <h3 class="h-panel" id="gallery-preview-title">{{ $previewed->name }}</h3>
+                                    @if ($previewed->jurisdictionLabel() || $previewed->notice)
+                                        <p class="micro">{{ collect([$previewed->jurisdictionLabel(), $previewed->notice])->filter()->implode(' · ') }}</p>
                                     @endif
-                                    <button type="button" class="btn btn-sm btn-primary"
-                                            wire:click="useTemplate({{ $template->id }})" wire:loading.attr="disabled">
-                                        Use it
-                                    </button>
-                                </li>
-                            @endforeach
-                        </ul>
+                                </div>
+                                <button type="button" class="btn btn-quiet btn-sm" wire:click="closePreview">Back to the list</button>
+                                <button type="button" class="btn btn-sm btn-primary" wire:click="useTemplate({{ $previewed->id }})" wire:loading.attr="disabled">Use it</button>
+                            </div>
+                            <iframe class="gallery-preview-frame" src="{{ route('templates.preview', $previewed->id) }}"
+                                    title="Preview of {{ $previewed->name }}" loading="lazy"></iframe>
+                        </section>
                     @endif
                 </div>
             </div>
