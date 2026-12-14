@@ -19,6 +19,7 @@ use App\Services\InfoDot\CompanyCard;
 use App\Services\InfoDot\CompanyVariables;
 use App\Styles\StyleEngine;
 use Database\Seeders\DocumentStyleSeeder;
+use Database\Seeders\DocumentTemplateSeeder;
 use Dot\Connect\Tests\Support\FakeHub;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -417,6 +418,20 @@ class CompanyCardTest extends TestCase
         ], $doc->variables, 'only the company details the proposal uses (no description, no registration)');
         $this->assertStringContainsString('Northwind Traders', (string) $doc->content);
         $this->assertStringContainsString('{{client_name}}', (string) $doc->content, 'anything else stays a visible placeholder');
+    }
+
+    public function test_a_rewritten_general_template_fills_the_business_name_like_the_library_does(): void
+    {
+        $this->seed(DocumentTemplateSeeder::class);
+
+        Livewire::actingAs($this->owner)->test(TemplateGallery::class)
+            ->call('useTemplate', $this->template('meeting-notes')->id)
+            ->assertRedirect();
+
+        $doc = Document::latest('id')->firstOrFail();
+        $this->assertSame(['company_name' => 'Northwind Traders'], $doc->variables, 'meeting notes use only the business name from InfoDot');
+        $this->assertStringContainsString('Northwind Traders', (string) $doc->content);
+        $this->assertStringContainsString('{{meeting_name}}', (string) $doc->content, 'the meeting details stay visible placeholders');
     }
 
     public function test_the_filled_details_reach_print_and_word(): void
