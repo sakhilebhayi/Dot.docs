@@ -32,6 +32,12 @@ class TemplateStandardTest extends TestCase
         'customer-terms-and-conditions',
     ];
 
+    /** @var list<string> T6, Priority 2 */
+    private const T6_TEMPLATES = [
+        'capability-statement', 'employee-handbook', 'partnership-or-joint-venture-agreement', 'supplier-agreement',
+        'meeting-agenda', 'press-release',
+    ];
+
     public function test_the_migration_published_the_library(): void
     {
         // RefreshDatabase ran every migration; nothing was seeded by hand.
@@ -40,8 +46,8 @@ class TemplateStandardTest extends TestCase
         foreach ([...self::NEW_TEMPLATES, 'monthly-production-report', 'safety-incident-report', 'board-memorandum'] as $key) {
             $this->assertContains($key, $keys);
         }
-        $this->assertSame(13, DocumentTemplate::where('is_global', true)->count());
-        $this->assertSame(13, DocumentTemplate::where('status', 'published')->count(), 'built-ins are published, with no review step');
+        $this->assertSame(19, DocumentTemplate::where('is_global', true)->count());
+        $this->assertSame(19, DocumentTemplate::where('status', 'published')->count(), 'built-ins are published, with no review step');
     }
 
     public function test_the_migration_can_run_twice(): void
@@ -52,7 +58,7 @@ class TemplateStandardTest extends TestCase
         $migration->up();
         $migration->up();
 
-        $this->assertSame(13, DocumentTemplate::count());
+        $this->assertSame(19, DocumentTemplate::count());
         $this->assertEquals($before, DocumentTemplate::orderBy('id')->get()->map->only(['id', 'template_key', 'updated_at', 'content'])->all());
     }
 
@@ -63,7 +69,7 @@ class TemplateStandardTest extends TestCase
 
         $this->seed(StarterTemplateSeeder::class);
 
-        $this->assertSame(13, DocumentTemplate::count(), 'found by name once, not made twice');
+        $this->assertSame(19, DocumentTemplate::count(), 'found by name once, not made twice');
         $this->assertSame('board-memorandum', $old->fresh()->template_key);
         $this->assertSame('InfoDot library', $old->fresh()->owner);
     }
@@ -75,7 +81,7 @@ class TemplateStandardTest extends TestCase
         $this->seed(DocumentTemplateSeeder::class);
 
         $globals = DocumentTemplate::where('is_global', true)->get();
-        $this->assertCount(17, $globals);
+        $this->assertCount(23, $globals);
 
         foreach ($globals as $template) {
             $name = $template->name;
@@ -126,13 +132,39 @@ class TemplateStandardTest extends TestCase
             $this->assertSame($json, $schema->normalise($schema->ensureIds($json)), "{$template['file']}: nothing for the editor to repair");
             $this->assertSame($template['key'], Str::slug($template['name']), 'the key is the name as a slug, as InfoDot links name it');
 
-            if (in_array($template['key'], self::NEW_TEMPLATES, true)) {
+            if (in_array($template['key'], [...self::NEW_TEMPLATES, ...self::T6_TEMPLATES], true)) {
                 $markdown = (string) file_get_contents(resource_path('templates/'.$template['file']));
                 $this->assertDoesNotMatchRegularExpression('/[\x{2014}\x{2013}]/u', $markdown, "{$template['file']}: no long dashes");
                 $this->assertStringNotContainsString('$', $markdown, "{$template['file']}: money is in rand");
                 $this->assertDoesNotMatchRegularExpression('/\bfree\b/i', $markdown, "{$template['file']}: never says free");
                 $this->assertDoesNotMatchRegularExpression('/^#.*\{\{/m', $markdown, "{$template['file']}: no variable in a heading (the outline shows it unresolved)");
             }
+        }
+    }
+
+    public function test_the_t6_templates_are_published_with_their_processes_stages_and_notices(): void
+    {
+        $byKey = DocumentTemplate::where('is_global', true)->whereIn('template_key', self::T6_TEMPLATES)->get()->keyBy('template_key');
+        $this->assertCount(6, $byKey);
+
+        $this->assertSame(['bidding-for-a-government-tender', 'registering-on-the-central-supplier-database'], $byKey['capability-statement']->processes);
+        $this->assertSame(['hiring-and-onboarding-an-employee'], $byKey['employee-handbook']->processes);
+        $this->assertSame(['forming-a-partnership-or-joint-venture'], $byKey['partnership-or-joint-venture-agreement']->processes);
+        $this->assertSame(['buying-from-a-supplier', 'opening-an-account-with-a-supplier'], $byKey['supplier-agreement']->processes);
+        $this->assertSame(['running-the-weekly-staff-meeting', 'holding-board-and-shareholder-meetings'], $byKey['meeting-agenda']->processes);
+        $this->assertSame([], $byKey['press-release']->processes);
+
+        foreach (['employee-handbook', 'partnership-or-joint-venture-agreement', 'supplier-agreement'] as $legal) {
+            $this->assertSame('A starting point, not legal advice.', $byKey[$legal]->notice);
+            $this->assertSame('ZA', $byKey[$legal]->jurisdiction);
+            $this->assertStringContainsString('A starting point, not legal advice.', strip_tags((string) $byKey[$legal]->content), 'the document made from it carries the line too');
+        }
+        $this->assertSame('any', $byKey['meeting-agenda']->jurisdiction);
+        $this->assertSame('any', $byKey['press-release']->jurisdiction);
+
+        foreach ($byKey as $template) {
+            $this->assertSame('published', $template->status);
+            $this->assertNotSame([], $template->stages);
         }
     }
 
@@ -149,7 +181,7 @@ class TemplateStandardTest extends TestCase
         $proposal->forceFill(['content' => str_replace('R[amount]', '$[amount]', (string) $proposal->content), 'template_key' => null])->save();
         DocumentTemplateSeeder::upgradeExisting();
         $this->assertStringNotContainsString('$', (string) $proposal->fresh()->content);
-        $this->assertSame(17, DocumentTemplate::count(), 'the upgrade never makes a template');
+        $this->assertSame(23, DocumentTemplate::count(), 'the upgrade never makes a template');
     }
 
     public function test_a_retired_built_in_is_hidden_everywhere_and_team_templates_still_show(): void
