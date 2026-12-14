@@ -376,7 +376,7 @@ class StarterTemplateSeeder extends Seeder
      * @param  array<mixed>  $node
      * @return array<mixed>
      */
-    private static function withoutIds(array $node): array
+    public static function withoutIds(array $node): array
     {
         unset($node['attrs']['id']);
         foreach ($node as $key => $value) {

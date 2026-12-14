@@ -43,11 +43,11 @@ class TemplateStandardTest extends TestCase
         // RefreshDatabase ran every migration; nothing was seeded by hand.
         $keys = DocumentTemplate::where('is_global', true)->pluck('template_key')->all();
 
-        foreach ([...self::NEW_TEMPLATES, 'monthly-production-report', 'safety-incident-report', 'board-memorandum'] as $key) {
+        foreach ([...self::NEW_TEMPLATES, 'monthly-production-report', 'safety-incident-report', 'board-memorandum', ...array_column(DocumentTemplateSeeder::TEMPLATES, 'key')] as $key) {
             $this->assertContains($key, $keys);
         }
-        $this->assertSame(19, DocumentTemplate::where('is_global', true)->count());
-        $this->assertSame(19, DocumentTemplate::where('status', 'published')->count(), 'built-ins are published, with no review step');
+        $this->assertSame(23, DocumentTemplate::where('is_global', true)->count());
+        $this->assertSame(23, DocumentTemplate::where('status', 'published')->count(), 'built-ins are published, with no review step');
     }
 
     public function test_the_migration_can_run_twice(): void
@@ -55,10 +55,14 @@ class TemplateStandardTest extends TestCase
         $migration = require database_path('migrations/2026_12_16_000002_publish_the_built_in_template_library.php');
         $before = DocumentTemplate::orderBy('id')->get()->map->only(['id', 'template_key', 'updated_at', 'content'])->all();
 
-        $migration->up();
-        $migration->up();
+        $general = require database_path('migrations/2026_12_19_000002_publish_the_missing_general_templates.php');
 
-        $this->assertSame(19, DocumentTemplate::count());
+        $migration->up();
+        $migration->up();
+        $general->up();
+        $general->up();
+
+        $this->assertSame(23, DocumentTemplate::count());
         $this->assertEquals($before, DocumentTemplate::orderBy('id')->get()->map->only(['id', 'template_key', 'updated_at', 'content'])->all());
     }
 
@@ -69,14 +73,14 @@ class TemplateStandardTest extends TestCase
 
         $this->seed(StarterTemplateSeeder::class);
 
-        $this->assertSame(19, DocumentTemplate::count(), 'found by name once, not made twice');
+        $this->assertSame(23, DocumentTemplate::count(), 'found by name once, not made twice');
         $this->assertSame('board-memorandum', $old->fresh()->template_key);
         $this->assertSame('InfoDot library', $old->fresh()->owner);
     }
 
     public function test_every_global_built_in_carries_the_full_standard(): void
     {
-        // The four general templates are made only when an account exists; with one, they carry the standard too.
+        // The four general templates belong to no account; seeding again with one changes nothing.
         User::factory()->withPersonalTeam()->create();
         $this->seed(DocumentTemplateSeeder::class);
 
@@ -215,6 +219,30 @@ class TemplateStandardTest extends TestCase
         $this->assertSame('ZA', $byKey['project-proposal']->jurisdiction, 'budgets in rand');
         $this->assertSame(['grow'], $byKey['blog-post']->stages);
         $this->assertStringContainsString('Decided', strip_tags((string) $byKey['meeting-notes']->content));
+    }
+
+    public function test_the_four_general_templates_are_made_on_a_database_with_no_account(): void
+    {
+        // Live Docs: set up without this seeder, so the four were never there. RefreshDatabase ran every migration,
+        // with no account in the database; take them away and run the new migration the way the deploy does.
+        $this->assertSame(0, User::count());
+        DocumentTemplate::whereIn('template_key', array_column(DocumentTemplateSeeder::TEMPLATES, 'key'))->delete();
+        $this->assertNull(DocsWorkReceiver::builtIn('meeting-notes'), 'what live does today: the work order is refused');
+
+        (require database_path('migrations/2026_12_19_000002_publish_the_missing_general_templates.php'))->up();
+
+        $four = DocumentTemplate::whereIn('template_key', array_column(DocumentTemplateSeeder::TEMPLATES, 'key'))->get();
+        $this->assertCount(4, $four);
+        $this->assertSame(23, DocumentTemplate::count());
+        foreach ($four as $template) {
+            $this->assertTrue($template->is_global, "{$template->template_key}: built in");
+            $this->assertNull($template->created_by, "{$template->template_key}: belongs to no account, like the starters");
+            $this->assertSame('published', $template->status);
+        }
+        $this->assertSame('meeting-notes', DocsWorkReceiver::builtIn('meeting-notes')?->template_key, 'an InfoDot work order for meeting notes now finds it');
+
+        $user = User::factory()->withPersonalTeam()->create();
+        $this->assertCount(4, DocumentTemplate::visibleTo($user)->whereIn('id', $four->pluck('id'))->get(), 'every account sees them in the gallery');
     }
 
     public function test_a_retired_built_in_is_hidden_everywhere_and_team_templates_still_show(): void

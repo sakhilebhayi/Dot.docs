@@ -5,30 +5,33 @@ namespace Database\Seeders;
 use App\Documents\Render\HtmlRenderer;
 use App\Documents\Render\RenderContext;
 use App\Models\DocumentTemplate;
-use App\Models\User;
 use Illuminate\Database\Seeder;
 
 /**
- * The four general templates from the first release (resume, project proposal, meeting notes, blog post). They are made
- * only when an account exists to own them, and they carry the template standard (T1) like the starter set does.
+ * The four general templates from the first release (resume, project proposal, meeting notes, blog post). Like the
+ * starter set they belong to no account (created_by is null), and they carry the template standard (T1).
  */
 class DocumentTemplateSeeder extends Seeder
 {
     public function run(): void
     {
-        $system = User::first();
+        self::publish();
+    }
 
-        if (! $system) {
-            return;
-        }
-
+    /**
+     * Makes any of the four that are missing and brings the rest up to date. Live Docs never had them: they used to be
+     * made only when an account existed to own them, and production was set up without this seeder. A migration calls
+     * this, since the deploy runs migrations only.
+     */
+    public static function publish(): void
+    {
         foreach (self::templates() as $template) {
             $existing = self::find($template);
 
             if ($existing === null) {
-                DocumentTemplate::create(array_merge($template, ['created_by' => $system->id]));
+                DocumentTemplate::create(array_merge($template, ['created_by' => null]));
             } else {
-                $existing->fill($template)->save();
+                $existing->fill(self::keepingIds($existing, $template))->save();
             }
         }
     }
@@ -40,8 +43,26 @@ class DocumentTemplateSeeder extends Seeder
     public static function upgradeExisting(): void
     {
         foreach (self::templates() as $template) {
-            self::find($template)?->fill($template)->save();
+            $existing = self::find($template);
+            $existing?->fill(self::keepingIds($existing, $template))->save();
         }
+    }
+
+    /**
+     * Block ids are new on every import: when a row's content differs only in its ids, its own content is kept, so a
+     * second run writes nothing (as the starter set does).
+     *
+     * @param  array<string, mixed>  $template
+     * @return array<string, mixed>
+     */
+    private static function keepingIds(DocumentTemplate $existing, array $template): array
+    {
+        if (is_array($existing->content_json) && StarterTemplateSeeder::withoutIds($existing->content_json) === StarterTemplateSeeder::withoutIds($template['content_json'])) {
+            $template['content_json'] = $existing->content_json;
+            $template['content'] = app(HtmlRenderer::class)->render($existing->content_json, RenderContext::share());
+        }
+
+        return $template;
     }
 
     /** @param  array<string, mixed>  $template */
