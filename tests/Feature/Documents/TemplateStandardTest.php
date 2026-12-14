@@ -126,13 +126,13 @@ class TemplateStandardTest extends TestCase
         $seeder = app(StarterTemplateSeeder::class);
         $schema = app(DocumentSchema::class);
 
-        foreach (StarterTemplateSeeder::TEMPLATES as $template) {
+        foreach ([...StarterTemplateSeeder::TEMPLATES, ...DocumentTemplateSeeder::TEMPLATES] as $template) {
             $json = $seeder->json($template['file']);
             $this->assertSame([], $schema->validate($json), $template['file']);
             $this->assertSame($json, $schema->normalise($schema->ensureIds($json)), "{$template['file']}: nothing for the editor to repair");
             $this->assertSame($template['key'], Str::slug($template['name']), 'the key is the name as a slug, as InfoDot links name it');
 
-            if (in_array($template['key'], [...self::NEW_TEMPLATES, ...self::T6_TEMPLATES], true)) {
+            if (in_array($template['key'], [...self::NEW_TEMPLATES, ...self::T6_TEMPLATES, ...array_column(DocumentTemplateSeeder::TEMPLATES, 'key')], true)) {
                 $markdown = (string) file_get_contents(resource_path('templates/'.$template['file']));
                 $this->assertDoesNotMatchRegularExpression('/[\x{2014}\x{2013}]/u', $markdown, "{$template['file']}: no long dashes");
                 $this->assertStringNotContainsString('$', $markdown, "{$template['file']}: money is in rand");
@@ -175,13 +175,46 @@ class TemplateStandardTest extends TestCase
         $proposal = DocumentTemplate::where('template_key', 'project-proposal')->sole();
 
         $this->assertStringNotContainsString('$', (string) $proposal->content);
-        $this->assertStringContainsString('R[amount]', (string) $proposal->content);
+        $this->assertStringContainsString('Amount (R)', (string) $proposal->content);
 
         // A row already in a database from before is brought up to date by the migration's upgrade.
-        $proposal->forceFill(['content' => str_replace('R[amount]', '$[amount]', (string) $proposal->content), 'template_key' => null])->save();
+        $proposal->forceFill(['content' => '<h2>Budget</h2><ul><li>Personnel: $[amount]</li></ul>', 'content_json' => null, 'template_key' => null])->save();
         DocumentTemplateSeeder::upgradeExisting();
         $this->assertStringNotContainsString('$', (string) $proposal->fresh()->content);
         $this->assertSame(23, DocumentTemplate::count(), 'the upgrade never makes a template');
+    }
+
+    public function test_the_four_general_templates_are_rewritten_from_markdown_and_an_old_row_is_brought_up_to_date(): void
+    {
+        User::factory()->withPersonalTeam()->create();
+        $this->seed(DocumentTemplateSeeder::class);
+
+        // A row from before the rewrite: the thin HTML placeholder, with no Dot.Doc JSON.
+        $notes = DocumentTemplate::where('template_key', 'meeting-notes')->sole();
+        $notes->forceFill(['name' => 'Meeting Notes', 'content' => '<h1>Meeting Notes</h1><p>[Summary of discussion, decisions made, key points]</p>', 'content_json' => null])->save();
+
+        // What the deploy runs: the migration's upgrade, which brings the old row up to date.
+        (require database_path('migrations/2026_12_19_000001_publish_the_rewritten_general_templates.php'))->up();
+
+        $byKey = DocumentTemplate::where('is_global', true)->whereIn('template_key', array_column(DocumentTemplateSeeder::TEMPLATES, 'key'))->get()->keyBy('template_key');
+        $this->assertCount(4, $byKey);
+        $this->assertSame(23, DocumentTemplate::count(), 'the rewrite makes no template');
+
+        foreach ($byKey as $key => $template) {
+            $this->assertIsArray($template->content_json, "{$key}: stored as Dot.Doc JSON");
+            $this->assertNotNull($template->style_key, "{$key}: style");
+            if ($key !== 'professional-resume') {
+                $this->assertStringContainsString('"type":"variable"', (string) json_encode($template->content_json), "{$key}: its fields are field nodes, filled when a document is made");
+            }
+            $this->assertStringNotContainsString('[Summary of discussion', (string) $template->content, "{$key}: the thin placeholder is gone");
+            $this->assertDoesNotMatchRegularExpression('/\\[(Your|Name|Date|Project Name|amount)[^\\]]*\\]/i', strip_tags((string) $template->content), "{$key}: no bracket placeholders");
+        }
+
+        $this->assertSame('Meeting notes', $byKey['meeting-notes']->name);
+        $this->assertSame(['running-the-weekly-staff-meeting', 'holding-board-and-shareholder-meetings'], $byKey['meeting-notes']->processes);
+        $this->assertSame('ZA', $byKey['project-proposal']->jurisdiction, 'budgets in rand');
+        $this->assertSame(['grow'], $byKey['blog-post']->stages);
+        $this->assertStringContainsString('Decided', strip_tags((string) $byKey['meeting-notes']->content));
     }
 
     public function test_a_retired_built_in_is_hidden_everywhere_and_team_templates_still_show(): void
