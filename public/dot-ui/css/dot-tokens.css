@@ -56,13 +56,9 @@
     --dsr-icon: #aeb8bc;
     --dsr-mark: rgba(240, 188, 46, 0.45);
 
-    /* SURFACE (mappable): compact filter, InfoDot's 36px .ix-input. Height and radius are plain values. The colours
-       (--dsr-filter-bg, -ink, -placeholder, -border, -border-hover, -border-focus) are deliberately NOT derived here
-       (`--dsr-filter-bg: var(--dsr-panel)` would be resolved on :root, so a host that maps --dsr-panel on <body> would
-       not reach the filter). dot-search.css reads them with var() fallbacks at the point of use: a mapping on any
-       ancestor works, and unmapped they follow --dsr-panel, --dsr-text, --dsr-text-3 and --dsr-rule-strong. */
-    --dsr-filter-h: 36px;
-    --dsr-filter-radius: 2px;
+    /* In-page pill (0.7.0): the 1px edge a pill carries off the header bar, so the cream pill keeps its outline on a light
+       page or panel. Read with a fallback at the point of use, so any ancestor may map it. The old compact-filter tokens
+       (--dsr-filter-h, -radius, -bg, -ink, -border...) are retired: every in-page search box is the pill. */
 }
 
 @media (prefers-color-scheme: dark) {

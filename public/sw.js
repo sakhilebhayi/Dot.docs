@@ -5,7 +5,9 @@
  *   failed save for later: see handleLivewirePost().
  */
 
-const CACHE_NAME = 'dotdocs-v1';
+// v2 (2026-12-16): opening the new name deletes every older cache on activate, so a browser that kept
+// a stale copy of an unhashed file under the old cache-first rule gets the current one.
+const CACHE_NAME = 'dotdocs-v2';
 
 // Assets to pre-cache (shell). Vite build output filenames change; we cache
 // dynamically on first fetch instead (network-first with offline fallback).
@@ -60,20 +62,36 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // Static assets — cache first, network fallback + cache update
+    // Vite build output (/build/...) carries a content hash in its name, so a
+    // cached copy is always the right one: cache first, network fallback.
+    if (url.pathname.startsWith('/build/')) {
+        event.respondWith(
+            caches.match(request).then((cached) => cached || fetchAndStore(request))
+        );
+        return;
+    }
+
+    // Every other static file keeps its address when it changes (the shared
+    // Dot UI under /dot-ui/, icons, sw-registered pages' images). Cache first
+    // kept a visitor on the first copy they ever loaded, so a dot-ui update
+    // never reached a returning browser. Network first, the cached copy only
+    // when offline.
     event.respondWith(
-        caches.match(request).then((cached) => {
-            if (cached) return cached;
-            return fetch(request).then((networkRes) => {
-                if (networkRes && networkRes.status === 200 && networkRes.type === 'basic') {
-                    const clone = networkRes.clone();
-                    caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-                }
-                return networkRes;
-            });
-        })
+        fetchAndStore(request).catch(() =>
+            caches.match(request).then((cached) => cached || Response.error())
+        )
     );
 });
+
+function fetchAndStore(request) {
+    return fetch(request).then((networkRes) => {
+        if (networkRes && networkRes.status === 200 && networkRes.type === 'basic') {
+            const clone = networkRes.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+        }
+        return networkRes;
+    });
+}
 
 // ── Livewire requests ─────────────────────────────────────────────────────────
 // Straight to the network. When the network is down the page gets what a

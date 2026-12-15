@@ -57,7 +57,7 @@ test('the main screens have no serious violations at night', async ({ browser })
     await expectNoSeriousA11y(page, 'sharing at night');
 });
 
-/** Border colour against the ground it sits on, for the first visible element matching each selector. */
+/** Border colour against the ground it sits on, for the first visible element matching each selector (the search pill: its ring or fill). */
 async function controlEdges(page: Page): Promise<Record<string, number>> {
     return page.evaluate(() => {
         const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
@@ -80,12 +80,24 @@ async function controlEdges(page: Page): Promise<Record<string, number>> {
             field: 'input.field',
             filter: 'input.dsr-filter',
         };
+        const ratio = (x: number, y: number) => (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
         for (const [name, selector] of Object.entries(selectors)) {
             const el = [...document.querySelectorAll(selector)].find((e) => (e as HTMLElement).offsetParent !== null);
             if (!el) continue;
-            const a = lum(rgb(getComputedStyle(el).borderTopColor));
-            const b = lum(rgb(ground(el.parentElement)));
-            out[name] = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+            const style = getComputedStyle(el);
+            const groundRgb = rgb(ground(el.parentElement));
+            const b = lum(groundRgb);
+            if (name !== 'filter') {
+                out[name] = ratio(lum(rgb(style.borderTopColor)), b);
+                continue;
+            }
+            // The search pill (dot-ui .dsr-filter) has no border: its edge is a 1px ring drawn by box-shadow (`0 0 0 1px`,
+            // ink at 55% since dot-ui 0.7.1), blended over the ground, and its own fill. Whichever stands out more is the
+            // outline a reader sees: the ring by day, the cream fill at night.
+            const ring = style.boxShadow.match(/rgba?\(([^)]+)\) 0px 0px 0px 1px/);
+            const [rr, rg, rb, ra = 1] = ring ? ring[1].split(',').map(Number) : [0, 0, 0, 0];
+            const blended = [rr, rg, rb].map((v, i) => v * ra + groundRgb[i] * (1 - ra));
+            out[name] = Math.max(ratio(lum(blended), b), ratio(lum(rgb(style.backgroundColor)), b));
         }
         return out;
     });
