@@ -6,13 +6,14 @@ import vm from 'node:vm';
 /**
  * Run public/sw.js in a sandbox that stands in for a service worker.
  *
- * @param {{fetchImpl?: Function}} options `fetchImpl` replaces the network;
- *        by default every request is answered 200.
+ * @param {{fetchImpl?: Function, cached?: object}} options `fetchImpl` replaces
+ *        the network; by default every request is answered 200. `cached` maps a
+ *        path to the Response the cache holds for it.
  * @returns {{listeners: object, calls: {databaseOpens: number}}} the event
  *          listeners the worker registered, by event name, and a count of
  *          how often it opened IndexedDB.
  */
-function loadServiceWorker({ fetchImpl } = {}) {
+function loadServiceWorker({ fetchImpl, cached } = {}) {
     const listeners = {};
     const calls = { databaseOpens: 0 };
     const sandbox = {
@@ -27,7 +28,7 @@ function loadServiceWorker({ fetchImpl } = {}) {
             },
         },
         caches: {
-            match: async () => undefined,
+            match: async (request) => cached?.[new URL(request.url).pathname],
             open: async () => ({ put: async () => undefined, addAll: async () => undefined }),
             keys: async () => [],
             delete: async () => true,
@@ -126,4 +127,46 @@ test('a page navigation still gets the network-first handler with its offline fa
     loadServiceWorker().listeners.fetch(event);
 
     assert.equal(event.responded, true);
+});
+
+test('a hashed build file is answered from the cache without going to the network', async () => {
+    let fetched = 0;
+    const event = fetchEvent('GET', '/build/assets/app-abc.css');
+    loadServiceWorker({
+        cached: { '/build/assets/app-abc.css': new Response('cached', { status: 200 }) },
+        fetchImpl: async () => {
+            fetched += 1;
+            return new Response('network', { status: 200 });
+        },
+    }).listeners.fetch(event);
+
+    assert.equal(await (await event.response).text(), 'cached');
+    assert.equal(fetched, 0);
+});
+
+test('an unhashed file such as the shared Dot UI stylesheet comes from the network even when an old copy is cached', async () => {
+    const event = fetchEvent('GET', '/dot-ui/css/dot-ui.min.css');
+    loadServiceWorker({
+        cached: { '/dot-ui/css/dot-ui.min.css': new Response('old', { status: 200 }) },
+        fetchImpl: async () => new Response('new', { status: 200 }),
+    }).listeners.fetch(event);
+
+    assert.equal(await (await event.response).text(), 'new');
+});
+
+test('offline, an unhashed file falls back to the cached copy', async () => {
+    const event = fetchEvent('GET', '/dot-ui/css/dot-ui.min.css');
+    loadServiceWorker({
+        cached: { '/dot-ui/css/dot-ui.min.css': new Response('old', { status: 200 }) },
+        fetchImpl: async () => {
+            throw new TypeError('offline');
+        },
+    }).listeners.fetch(event);
+
+    assert.equal(await (await event.response).text(), 'old');
+});
+
+test('the cache name moved on, so activating the worker deletes the cache that held stale copies', () => {
+    const source = readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8');
+    assert.match(source, /const CACHE_NAME = 'dotdocs-v2';/);
 });
