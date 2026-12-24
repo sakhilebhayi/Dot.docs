@@ -45,24 +45,24 @@ class StyleEngineTest extends TestCase
     }
 
     /**
-     * Design spec §3: Focus mode hides "all chrome (rail/dock/topbar)", not
+     * Design spec §3: Focus mode hides all chrome (the header, rail and dock), not
      * just the page-break decorations - `.editor-main.dotdoc-mode-focus`
      * cannot reach any of the three with a descendant selector, since they
      * are its own ancestor's siblings inside `.shell` (layouts/app.blade.
      * php), so the fix reaches them via `:has()` instead. Only `canvas`
      * mode carries a `.shell` at all (the editor's own chrome) - `share`
-     * (the published page) and `print` (export/PDF) render no topbar/rail/
+     * (the published page) and `print` (export/PDF) render no header/rail/
      * dock, so the rule has nothing to do there and paginationRule() only
      * ever emits it for `canvas` regardless.
      */
-    public function test_focus_mode_hides_the_topbar_rail_and_dock(): void
+    public function test_focus_mode_hides_the_header_rail_and_dock(): void
     {
         $this->seed(DocumentStyleSeeder::class);
         $engine = app(StyleEngine::class);
         $style = DocumentStyle::where('is_system', true)->first();
 
         $canvasCss = $engine->css($style, 'canvas');
-        foreach (['.topbar', '.rail', '.dock'] as $chrome) {
+        foreach (['.shell-header', '.rail', '.dock'] as $chrome) {
             $this->assertStringContainsString(
                 ".shell:has(.editor-main.dotdoc-mode-focus) {$chrome}",
                 $canvasCss,
@@ -72,7 +72,7 @@ class StyleEngineTest extends TestCase
         $this->assertStringContainsString(
             '.shell:has(.editor-main.dotdoc-mode-focus){grid-template-rows:0 auto minmax(0,1fr)}',
             $canvasCss,
-            'canvas CSS is missing the Focus-mode topbar row collapse - .topbar{display:none} alone leaves its fixed-height grid row reserved',
+            'canvas CSS is missing the Focus-mode header row collapse - .shell-header{display:none} alone leaves its fixed-height grid row reserved',
         );
 
         foreach (['print', 'share'] as $mode) {
@@ -82,87 +82,27 @@ class StyleEngineTest extends TestCase
     }
 
     /**
-     * A mid-table page-boundary widget is `position:absolute` inside
-     * `.paper` (.ai/rules/editor.md's "mid-table page-boundary widget"
-     * rule), so its `left`/`right` are resolved against `.paper`'s
-     * containing block, which - per CSS 2.1 §10.3.7 - is the PADDING box
-     * of the nearest positioned ancestor. `.paper` carries the page
-     * margins as its own `padding`, so `left:0;right:0` would span that
-     * padding too, bleeding the widget's header/footer band across the
-     * full page instead of stopping at the content column every normal
-     * (non-table) boundary's band already respects. This asserts the
-     * mid-table rule uses the exact same margin values `.dotdoc-page-band`
-     * already keys its own padding off, rather than hardcoded zeros.
+     * A page's size and margins are the document's (App\Print\PageSetup), drawn by the editor from one geometry
+     * (resources/js/editor/pagination/geometry.js). A style that stated its own for the page views is what once put
+     * the header beside the text's margin instead of on it.
      */
-    public function test_mid_table_page_boundary_aligns_with_the_page_margins_not_the_full_paper_width(): void
+    public function test_the_style_states_no_margin_for_the_editors_headers_and_footers(): void
     {
         $this->seed(DocumentStyleSeeder::class);
-        $engine = app(StyleEngine::class);
-        $style = DocumentStyle::where('is_system', true)->first();
+        $css = app(StyleEngine::class)->css(DocumentStyle::where('is_system', true)->first(), 'canvas');
 
-        $canvasCss = $engine->css($style, 'canvas');
-
-        $this->assertStringNotContainsString(
-            '.dotdoc-page-boundary.dotdoc-page-boundary-in-table{position:absolute;left:0;right:0}',
-            $canvasCss,
-            'a mid-table split boundary must not span the full .paper width - see this test\'s own docblock',
-        );
-
-        $this->assertMatchesRegularExpression(
-            '/\.dotdoc-page-band\{background:#fff;padding:\.4em ([^ ]+) \.4em ([^;]+);/',
-            $canvasCss,
-        );
-        preg_match('/\.dotdoc-page-band\{background:#fff;padding:\.4em ([^ ]+) \.4em ([^;]+);/', $canvasCss, $bandMatch);
-        [, $bandRight, $bandLeft] = $bandMatch;
-
-        $this->assertStringContainsString(
-            ".dotdoc-page-boundary.dotdoc-page-boundary-in-table{position:absolute;left:{$bandLeft};right:{$bandRight}}",
-            $canvasCss,
-            'the mid-table boundary\'s left/right insets must match the same page-margin values .dotdoc-page-band already uses',
-        );
+        $this->assertDoesNotMatchRegularExpression('/\.page-(?:band|header|footer|sheet)[^{]*\{[^}]*(?:padding|margin|left|right|width)/', $css);
+        // The header and footer are drawn outside .paper, so the style's fonts, sizes and colours reach them there too.
+        $this->assertMatchesRegularExpression('/\.page-sheet\{[^}]*--doc-font-body:[^}]*--doc-size-small:/', $css);
     }
 
-    /**
-     * An earlier version of paginationRule() made `.paper` itself
-     * `background:transparent` while paginated (so the true page-gap
-     * decoration could show `--ground` through) and repainted only
-     * `.paper>*` - each direct child - `#fff`. That distorted every page,
-     * not just the gaps: `.paper`'s own padding (the page's margins) and
-     * the space BETWEEN two ordinary children (a paragraph's own
-     * `margin-bottom`) are not covered by any `.paper>*` child either, so
-     * the whole document rendered as a scatter of separate white text
-     * blocks on bare canvas instead of one continuous A4 sheet - confirmed
-     * live, in every screenshot taken of the editor while that rule was in
-     * place. Locks in that `.paper` keeps its ordinary background (and
-     * `.paper>*` is gone entirely) even while paginated, so the live
-     * canvas renders as one continuous page again; the thumbnail-specific
-     * rule (a real, still-needed fix for a DIFFERENT problem - a thumbnail
-     * clone reaching no other background/ink rule at all in the rail) must
-     * still be present.
-     */
-    public function test_the_live_canvas_paper_keeps_its_ordinary_background_while_paginated(): void
+    public function test_a_section_break_ends_the_page_on_paper_and_doubled_breaks_leave_no_blank_one(): void
     {
         $this->seed(DocumentStyleSeeder::class);
-        $engine = app(StyleEngine::class);
-        $style = DocumentStyle::where('is_system', true)->first();
+        $css = app(StyleEngine::class)->css(DocumentStyle::where('is_system', true)->first(), 'print');
 
-        $canvasCss = $engine->css($style, 'canvas');
-
-        $this->assertStringNotContainsString(
-            '.editor-main.dotdoc-paginated .paper{background:transparent',
-            $canvasCss,
-            'the live canvas .paper must not go transparent while paginated - see this test\'s own docblock',
-        );
-        $this->assertStringNotContainsString(
-            '.paper>*{background:#fff}',
-            $canvasCss,
-            'the per-child re-white workaround should be gone entirely, not just unused',
-        );
-        $this->assertStringContainsString(
-            '.dotdoc-thumbnail .dotdoc-thumbnail-inner.paper{background:var(--paper);color:var(--paper-ink)}',
-            $canvasCss,
-            'the thumbnail clone background fix is a separate, still-needed rule and must survive this change',
-        );
+        $this->assertStringContainsString('.paper .page-break,.paper .section-break{page-break-after:always', $css);
+        $this->assertStringContainsString('.paper .page-break+.page-break', $css);
     }
 
     public function test_team_style_overrides_system_and_editor_can_switch(): void

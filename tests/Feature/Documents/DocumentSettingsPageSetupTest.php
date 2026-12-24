@@ -65,4 +65,29 @@ class DocumentSettingsPageSetupTest extends TestCase
         $doc->refresh();
         $this->assertNull($doc->page_setup);
     }
+
+    public function test_the_header_and_footer_position_is_saved_and_checked(): void
+    {
+        $this->seed(DocumentStyleSeeder::class);
+        $user = User::factory()->create();
+        $doc = app(DocumentStore::class)->create($user, 'Monthly report');
+
+        Livewire::actingAs($user)
+            ->test(DocumentSettings::class, ['uuid' => $doc->uuid])
+            ->assertSet('footerAlign', 'left')
+            ->set('footerAlign', 'right')
+            ->call('savePageSetup')
+            ->assertHasNoErrors()
+            ->set('headerAlign', 'justify')
+            ->call('savePageSetup')
+            ->assertHasErrors(['headerAlign']);
+
+        // Only what differs from the default is stored.
+        $this->assertSame('right', $doc->refresh()->page_setup['footerAlign']);
+        $this->assertArrayNotHasKey('headerAlign', $doc->page_setup);
+
+        Livewire::actingAs($user)
+            ->test(DocumentSettings::class, ['uuid' => $doc->uuid])
+            ->assertSet('footerAlign', 'right');
+    }
 }

@@ -26,7 +26,8 @@
     display: flex;
     /* The read-only banner below is a full-width sibling of the paper. */
     flex-wrap: wrap;
-    justify-content: center;
+    /* `safe`: a page zoomed wider than the desk scrolls from its left edge instead of losing it. */
+    justify-content: safe center;
 }
 
 /*
@@ -46,32 +47,184 @@
     text-align: center;
 }
 
+/*
+ * A document outside the editor (the published and shared pages) and the
+ * editor's Focus view: one sheet as long as its text.
+ */
 .canvas .paper {
-    /* The positioning context for a mid-table page-boundary widget
-     * (`.dotdoc-page-boundary-in-table`, App\Styles\CssBuilder::
-     * paginationRule()) - that widget is deliberately absolutely
-     * positioned, out of the split table's own normal flow entirely (see
-     * .ai/rules/editor.md's "wide foreign block child of <tbody>" rule),
-     * and needs a containing block that spans the whole page width
-     * regardless of which table column it happens to sit next to in the
-     * DOM. `position:relative` with no offset has no visual effect on
-     * `.paper` itself - it only establishes this as the nearest positioned
-     * ancestor for that one descendant, ahead of `.canvas-region`'s own
-     * `container-type: inline-size` (.ai/rules/views.md), which would
-     * otherwise become the containing block instead. Confirmed live not
-     * to disturb the floating toolbar or the slash menu (both are
-     * appended to `<body>`, entirely outside `.paper`, so neither one's
-     * `position:absolute` positioning is affected by this at all).
-     */
     position: relative;
     background: var(--paper);
     color: var(--paper-ink);
     width: 210mm;
     min-height: 297mm;
     max-width: 100%;
-    /* The one shadow in the product. Nothing in the chrome may carry one. */
+    box-sizing: border-box;
+    /* The one shadow in the product, on the paper. Nothing in the chrome may carry one. */
     box-shadow: 0 1px 2px var(--paper-shadow), 0 24px 56px -12px var(--paper-shadow);
     border-radius: var(--r-canvas);
+}
+
+/* ── The pages ───────────────────────────────────────────────────────── */
+
+/*
+ * The editor's pages (resources/js/editor/pagination/). Every length here is
+ * a custom property from geometry.js, the one page geometry: the sheet, the
+ * text, the header and the footer cannot disagree about a margin because
+ * there is only one. Never add an offset to line one of them up with another.
+ */
+.page-frame {
+    flex: none;
+    max-width: 100%;
+    /* Taking the spacers out to measure must not move the page: scroll anchoring would, and the reading with it. */
+    overflow-anchor: none;
+}
+
+/* Views without pages (Focus) draw the paper itself, not the sheets behind it. */
+.page-sheets {
+    display: none;
+}
+
+.dotdoc-paginated .page-sheets {
+    display: block;
+}
+
+.dotdoc-paginated .page-frame {
+    max-width: none;
+    width: var(--page-frame-width);
+    height: var(--page-frame-height);
+}
+
+/* Drawn at its real size and scaled, so the text breaks the same at every zoom. */
+.dotdoc-paginated .page-stage {
+    position: relative;
+    isolation: isolate;
+    width: var(--page-width);
+    height: var(--page-stack-height, var(--page-height));
+    transform: scale(var(--page-scale, 1));
+    transform-origin: 0 0;
+}
+
+.page-sheet {
+    position: absolute;
+    left: 0;
+    width: var(--page-width);
+    height: var(--page-height);
+    background: var(--paper);
+    /* A hairline and a shadow that ends before the next sheet starts. */
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--paper-ink) 9%, transparent), 0 1px 2px var(--paper-shadow), 0 8px 18px -8px var(--paper-shadow);
+    border-radius: 2px;
+    scroll-margin-top: var(--s4);
+}
+
+/* A header and a footer live in the page's own top and bottom margin, between its left and right ones. */
+.page-band {
+    position: absolute;
+    left: var(--page-margin-left);
+    right: var(--page-margin-right);
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    font-family: var(--doc-font-body);
+    font-size: var(--doc-size-small);
+    line-height: 1.3;
+    color: var(--doc-muted);
+}
+
+.page-header {
+    top: 0;
+    height: var(--page-margin-top);
+}
+
+.page-footer {
+    bottom: 0;
+    height: var(--page-margin-bottom);
+}
+
+.page-band-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.page-header .page-band-text {
+    text-align: var(--page-header-align, left);
+}
+
+.page-footer .page-band-text {
+    text-align: var(--page-footer-align, left);
+}
+
+.dotdoc-paginated .page-stage > .paper,
+.dotdoc-thumbnail-inner > .paper {
+    position: relative;
+    width: var(--page-width);
+    max-width: none;
+    padding: var(--page-margin-top) var(--page-margin-right) var(--page-margin-bottom) var(--page-margin-left);
+    /* The paper is the sheets behind the text. */
+    background: none;
+    box-shadow: none;
+    border-radius: 0;
+    color: var(--paper-ink);
+}
+
+.dotdoc-paginated .page-stage > .paper {
+    min-height: var(--page-stack-height, var(--page-height));
+}
+
+.dotdoc-thumbnail-inner > .paper {
+    min-height: 0;
+}
+
+/* No picture is taller than the page it has to stand on. */
+.dotdoc-paginated .paper img {
+    max-height: var(--page-body-height);
+    object-fit: contain;
+    object-position: left center;
+}
+
+/* The space between the text of two pages. It draws nothing; spacers.js sizes it. */
+.page-spacer,
+.page-header-row {
+    display: none;
+    pointer-events: none;
+    user-select: none;
+}
+
+.dotdoc-paginated .page-spacer {
+    display: block;
+}
+
+.dotdoc-paginated .page-spacer-line {
+    display: inline-block;
+    width: 100%;
+    vertical-align: top;
+}
+
+.dotdoc-paginated .page-spacer-row,
+.dotdoc-paginated .page-header-row:not(:empty) {
+    display: table-row;
+}
+
+.paper .doc-table .page-spacer-row > td {
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
+.dotdoc-thumbnail-inner .page-header-row:not(:empty) {
+    display: table-row;
+}
+
+.dotdoc-paginated .is-measuring :is(.page-spacer, .page-spacer-line, .page-spacer-row, .page-header-row, .page-header-row:not(:empty)) {
+    display: none;
+}
+
+/* A manual break is shown by the page it ends, not by a mark on it. */
+.dotdoc-paginated :is(.page-break, .section-break) {
+    display: none;
 }
 
 .canvas .paper:focus,
@@ -84,9 +237,18 @@
  * is a 1px line somewhere on an A4 sheet. Browsers count an editable area as focus-visible even after a click, so the
  * ring is keyed to HOW focus arrived: shell.js sets data-focus-by="keyboard" on <html> on Tab and clears it on any
  * pointer press. It is the shell's own ring (2px ink), offset clear of the paper's shadow, so it reads as the same
- * focus mark as every other control, drawn around the sheet.
+ * focus mark as every other control, drawn around each sheet.
  */
 html[data-focus-by='keyboard'] .canvas .paper:focus-within {
+    outline: 2px solid var(--ink);
+    outline-offset: 4px;
+}
+
+html[data-focus-by='keyboard'] .dotdoc-paginated .page-stage > .paper:focus-within {
+    outline: none;
+}
+
+html[data-focus-by='keyboard'] .page-stage:focus-within .page-sheet {
     outline: 2px solid var(--ink);
     outline-offset: 4px;
 }
@@ -531,9 +693,9 @@ html[data-focus-by='keyboard'] .canvas .paper:focus-within {
 }
 
 /*
- * R-52, a phone: the sheet is an A4 page with 20mm margins, which leaves a column about 130px wide at 320px (the text ran one
- * letter to a line). Below 640px the margins are the page's gutter instead; the type, the styles and the pagination of the
- * document are the document's own and are not touched.
+ * R-52, a phone. In the pages view the whole page is scaled to the screen (geometry.js, resolveScale()), so its margins and
+ * its proportions stay its own. Without pages (Focus view, a published document) an A4 sheet with 20mm margins would leave a
+ * column about 130px wide at 320px, so there the margins are the page's gutter instead.
  */
 @media (max-width: 640px) {
     .canvas {
@@ -544,6 +706,5 @@ html[data-focus-by='keyboard'] .canvas .paper:focus-within {
         max-width: 100%;
         min-height: 0;
         padding: var(--s4) var(--s3);
-        box-sizing: border-box;
     }
 }

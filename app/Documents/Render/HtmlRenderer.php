@@ -51,7 +51,7 @@ class HtmlRenderer
             'blockquote' => $this->renderBlockquote($node, $ctx),
             'codeBlock' => $this->renderCodeBlock($node, $ctx),
             'horizontalRule' => $this->renderVoidBlock('hr', $node),
-            'image' => $this->renderImage($node),
+            'image' => $this->renderImage($node, $ctx),
             'figure' => $this->renderFigure($node, $ctx),
             'caption' => $this->renderCaption($node, $ctx, $parentId),
             'table' => $this->renderTable($node, $ctx),
@@ -199,12 +199,13 @@ class HtmlRenderer
     }
 
     /** @param PmNode $node */
-    private function renderImage(array $node): string
+    private function renderImage(array $node, RenderContext $ctx): string
     {
         $attrs = $node['attrs'] ?? [];
         $html = ' data-id="'.$this->id($node).'"';
         if ($this->isValidImageSrc($attrs['src'] ?? null)) {
-            $html .= ' src="'.$this->esc($attrs['src']).'"';
+            $src = $ctx->picture === null ? null : ($ctx->picture)($attrs['src']);
+            $html .= ' src="'.$this->esc($src ?? $attrs['src']).'"';
         }
         if (isset($attrs['alt'])) {
             $html .= ' alt="'.$this->esc($attrs['alt']).'"';
@@ -239,9 +240,41 @@ class HtmlRenderer
     /** @param PmNode $node */
     private function renderTable(array $node, RenderContext $ctx): string
     {
-        $inner = $this->renderChildren($node, $ctx);
+        $open = '<table class="doc-table" data-id="'.$this->id($node).'">';
 
-        return '<table class="doc-table" data-id="'.$this->id($node).'"><tbody>'.$inner.'</tbody></table>';
+        // On paper a header row is repeated on every page the table runs over, as in the editor. Only the print
+        // surface marks it up as one: the stored and shared HTML keep the shape they have always had.
+        if ($ctx->mode === 'print' && $this->hasHeaderRow($node)) {
+            $rows = $node['content'] ?? [];
+            $header = $this->renderChildren(['content' => array_slice($rows, 0, 1)] + $node, $ctx);
+            $body = $this->renderChildren(['content' => array_slice($rows, 1)] + $node, $ctx);
+
+            return $open.'<thead>'.$header.'</thead><tbody>'.$body.'</tbody></table>';
+        }
+
+        return $open.'<tbody>'.$this->renderChildren($node, $ctx).'</tbody></table>';
+    }
+
+    /**
+     * Whether a table's first row is a header: every cell in it is a header cell of one row, and rows follow it. The
+     * editor's own test is hasHeaderRow() in resources/js/editor/pagination/units.js.
+     *
+     * @param  PmNode  $node
+     */
+    private function hasHeaderRow(array $node): bool
+    {
+        $rows = $node['content'] ?? [];
+        $cells = $rows[0]['content'] ?? [];
+        if (count($rows) < 2 || $cells === []) {
+            return false;
+        }
+        foreach ($cells as $cell) {
+            if (($cell['type'] ?? null) !== 'tableHeader' || (int) ($cell['attrs']['rowspan'] ?? 1) !== 1) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** @param PmNode $node */

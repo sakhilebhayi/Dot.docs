@@ -38,7 +38,7 @@ export const DotDoc = {
     get pagination() {
         const el = document.querySelector('[wire\\:ignore].canvas, #doc-paper');
         return el?.__dotdoc?.pagination || {
-            mode: 'continuous', setMode() {}, pageCount: 1, currentPage: 1, goToPage() {}, setPageSetup() {},
+            mode: 'continuous', setMode() {}, zoom: 'auto', setZoom() {}, pageCount: 1, currentPage: 1, goToPage() {}, setPageSetup() {}, refreshThumbnails() {},
         };
     },
 };

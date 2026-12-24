@@ -35,7 +35,7 @@ class BrowserTestSeeder extends Seeder
 
         $owner = User::factory()->withPersonalTeam()->create(['name' => 'Olive Owner', 'email' => self::OWNER, 'password' => $password]);
         $colleague = User::factory()->withPersonalTeam()->create(['name' => 'Cole Colleague', 'email' => self::COLLEAGUE, 'password' => $password]);
-        User::factory()->withPersonalTeam()->create(['name' => 'Otto Outsider', 'email' => self::OUTSIDER, 'password' => $password]);
+        $outsider = User::factory()->withPersonalTeam()->create(['name' => 'Otto Outsider', 'email' => self::OUTSIDER, 'password' => $password]);
 
         $team = $owner->currentTeam;
         $team->forceFill(['name' => 'E2E Company', 'personal_team' => false])->save();
@@ -48,5 +48,7 @@ class BrowserTestSeeder extends Seeder
                 ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Seeded for the browser suite.']]],
             ],
         ]);
+
+        (new BrowserLayoutSeeder)->run($owner, $outsider);
     }
 }

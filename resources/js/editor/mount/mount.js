@@ -1,7 +1,7 @@
 import { Editor } from '@tiptap/core';
 
 import { run as runCommand } from '../commands/registry';
-import { mountPagination } from '../pagination/index';
+import { createStage, mountPagination } from '../pagination/index';
 import { installBubble } from '../ui/bubble';
 import { installPalette } from '../ui/palette';
 import { closeList } from '../ui/list';
@@ -46,8 +46,11 @@ export function mount(element, opts = {}) {
     // and still takes in what other people save; it only never writes.
     let readOnly = opts.editable === false;
 
+    // The desk's own elements: the editor is mounted into the stage, over the sheets of paper.
+    const surface = createStage(element);
+
     const editor = new Editor({
-        element,
+        element: surface.stage,
         extensions: buildExtensions(opts),
         content: opts.content,
         // Without this, TipTap's createNodeFromContent SWALLOWS a schema
@@ -245,7 +248,7 @@ export function mount(element, opts = {}) {
     // them, exactly the failure `#doc-paper`'s own wire:ignore already
     // prevents for the ProseMirror subtree itself.
     const editorMain = element.closest('.editor-main') || element.parentElement || element;
-    const pagination = mountPagination(editor, editorMain, {
+    const pagination = mountPagination(editor, editorMain, surface, {
         pageSetup: opts.pageSetup,
         headerSegments: opts.headerSegments,
         footerSegments: opts.footerSegments,
@@ -383,6 +386,7 @@ export function mount(element, opts = {}) {
             teardownBubble();
             pagination.destroy();
             editor.destroy();
+            surface.frame.remove();
             if (element.__dotdoc === handle) {
                 element.__dotdoc = null;
             }
