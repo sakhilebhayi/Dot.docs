@@ -208,12 +208,14 @@
 
             <div class="panel-foot">
                 @if ($this->documents->hasMorePages())
-                    <div x-data
-                         x-init="
-                            const obs = new IntersectionObserver(entries => { if (entries[0].isIntersecting) $wire.loadMore(); }, { rootMargin: '300px' });
-                            obs.observe($el);
-                            $wire.$cleanup(() => obs.disconnect());
-                         "></div>
+                    <div x-data="{
+                            observer: null,
+                            init() {
+                                this.observer = new IntersectionObserver((entries) => { if (entries[0].isIntersecting) $wire.loadMore(); }, { rootMargin: '300px' });
+                                this.observer.observe(this.$el);
+                            },
+                            destroy() { this.observer.disconnect(); },
+                         }"></div>
                     <span class="micro" wire:loading wire:target="loadMore">Loading more</span>
                     <button type="button" class="btn btn-sm" wire:click="loadMore">Load more</button>
                 @else

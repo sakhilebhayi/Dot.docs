@@ -49,6 +49,11 @@ class BrowserTestSeeder extends Seeder
             ],
         ]);
 
+        // More than the twelve the documents list shows at once.
+        foreach (range(1, 14) as $number) {
+            app(DocumentStore::class)->create($outsider, sprintf('Shelf %02d', $number));
+        }
+
         (new BrowserLayoutSeeder)->run($owner, $outsider);
     }
 }

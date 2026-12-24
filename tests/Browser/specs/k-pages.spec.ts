@@ -107,13 +107,13 @@ function expectSoundPages(layout: Layout, height = 1123): void {
     }
 }
 
-/** Puts the caret `offset` positions from where page 2 starts. */
-async function caretAtBreak(page: Page, offset: number): Promise<void> {
-    await page.evaluate((by) => {
+/** Puts the caret `offset` positions from a page break, the first one unless `spacer` names another. */
+async function caretAtBreak(page: Page, offset: number, spacer = '.page-spacer'): Promise<void> {
+    await page.evaluate(([by, selector]) => {
         const paper = document.querySelector<HTMLElement & { editor: any }>('.ProseMirror')!;
-        const at = paper.editor.view.posAtDOM(paper.querySelector('.page-spacer')!, 0);
+        const at = paper.editor.view.posAtDOM(paper.querySelector(selector)!, 0);
         paper.editor.commands.focus(at + by);
-    }, offset);
+    }, [offset, spacer] as const);
     // TipTap gives the page the focus on the next frame.
     await expect(page.locator('.ProseMirror')).toBeFocused();
 }
@@ -208,17 +208,18 @@ test('editing at the end of a long document, scrolled far down, leaves every pag
 });
 
 test('the arrow keys and Shift step over a page break inside a paragraph', async ({ browser }) => {
-    const page = await openLayout(browser, 'Layout lists');
-    await expect(page.locator('.page-spacer').first()).toHaveClass(/page-spacer-line/);
-    await caretAtBreak(page, -20);
-    expect(await caretPage(page)).toBe(1);
+    const page = await openLayout(browser, 'Layout long');
+    // Fonts differ from machine to machine, and with them which breaks fall inside a paragraph: take the first that does.
+    await caretAtBreak(page, -20, '.page-spacer-line');
+    const before = await caretPage(page);
+    expect(before).toBeGreaterThan(0);
 
     await page.keyboard.press('ArrowDown');
-    await expect.poll(() => caretPage(page)).toBe(2);
+    await expect.poll(() => caretPage(page)).toBe(before + 1);
     await page.keyboard.press('ArrowUp');
-    await expect.poll(() => caretPage(page)).toBe(1);
+    await expect.poll(() => caretPage(page)).toBe(before);
     await page.keyboard.press('Shift+ArrowDown');
-    await expect.poll(() => caretPage(page)).toBe(2);
+    await expect.poll(() => caretPage(page)).toBe(before + 1);
     const selected = await page.evaluate(() => {
         const { state } = document.querySelector<HTMLElement & { editor: any }>('.ProseMirror')!.editor;
 
