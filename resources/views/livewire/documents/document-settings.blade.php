@@ -138,7 +138,7 @@
     <section class="panel" aria-labelledby="set-page">
         <div class="panel-head">
             <h2 class="section-title" id="set-page">Page setup</h2>
-            <span class="micro">Used by print and PDF export</span>
+            <span class="micro">Used by the editor, print, PDF and Word</span>
         </div>
         <div class="panel-body">
             <form wire:submit="savePageSetup" class="stack">
@@ -191,6 +191,23 @@
                     <p class="field-hint">
                         Takes @{{ title }}, @{{ date }}, @{{ team }}, @{{ page }}, @{{ pages }} and any variable the document defines.
                     </p>
+                </div>
+
+                <div class="grid-2">
+                    @foreach ([
+                        ['headerAlign', 'Header position'],
+                        ['footerAlign', 'Footer position'],
+                    ] as [$model, $label])
+                        <div class="field-row u-mt-0">
+                            <label class="field-label" for="set-{{ $model }}">{{ $label }}</label>
+                            <select id="set-{{ $model }}" wire:model="{{ $model }}" class="field" @error($model) aria-invalid="true" aria-describedby="set-{{ $model }}-error" @enderror>
+                                <option value="left">Left</option>
+                                <option value="center">Centre</option>
+                                <option value="right">Right</option>
+                            </select>
+                            <p class="field-error" id="set-{{ $model }}-error" role="alert">@error($model){{ $message }}@enderror</p>
+                        </div>
+                    @endforeach
                 </div>
 
                 <button type="submit" class="btn btn-primary">Save the page setup</button>

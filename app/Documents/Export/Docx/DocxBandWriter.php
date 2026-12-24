@@ -38,11 +38,11 @@ final class DocxBandWriter
 
         $header = $this->band($setup->header, $vars);
         if ($header !== []) {
-            $this->writeBand($section->addHeader(), $header, $font);
+            $this->writeBand($section->addHeader(), $header, $font, ['alignment' => $setup->headerAlign]);
         }
         $footer = $this->band($setup->footer, $vars);
         if ($footer !== []) {
-            $this->writeBand($section->addFooter(), $footer, $font, ['alignment' => 'center']);
+            $this->writeBand($section->addFooter(), $footer, $font, ['alignment' => $setup->footerAlign]);
         }
     }
 
@@ -64,7 +64,7 @@ final class DocxBandWriter
      * @param  array<string,mixed>  $font
      * @param  array<string,mixed>  $paragraph
      */
-    private function writeBand(Header|Footer $band, array $segments, array $font, array $paragraph = []): void
+    private function writeBand(Header|Footer $band, array $segments, array $font, array $paragraph): void
     {
         $run = $band->addTextRun($paragraph);
 

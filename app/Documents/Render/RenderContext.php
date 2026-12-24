@@ -16,6 +16,9 @@ final class RenderContext
     /** @var list<array{id:string,level:int,text:string,number:string}> */
     public array $toc = [];
 
+    /** @var (\Closure(string): ?string)|null turns a picture's src into what this surface can load, or null to leave it */
+    public ?\Closure $picture = null;
+
     private function __construct(public readonly string $mode) {}
 
     public static function editor(): self

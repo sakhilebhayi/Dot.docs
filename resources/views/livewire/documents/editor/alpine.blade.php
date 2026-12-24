@@ -149,6 +149,8 @@
     // The phone's document-tools sheet (see .doc-bar-tools); a desktop never opens it.
     toolsOpen: false,
     viewMode: 'continuous',
+    // The page's zoom, kept in this browser (pagination/index.js); init() reads the stored one.
+    zoom: 'auto',
 
     // The editor is NEVER stored in Alpine's reactive data: a reactivity
     // proxy around it hands every command a proxied EditorState and
@@ -270,6 +272,9 @@
             onCommand: (name, params) => this.hostCommand(name, params),
         });
         const editor = handle.editor;
+        // A later object of this component starts with its fields as first drawn: the pickers show what is in use.
+        this.viewMode = handle.pagination.mode;
+        this.zoom = String(handle.pagination.zoom);
 
         // A render drew editable false (this person's role was lowered
         // since the page opened) but the editor was mounted editable: it

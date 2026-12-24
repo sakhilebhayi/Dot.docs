@@ -13,7 +13,7 @@ namespace App\Print;
  * never re-parsing `{{ }}` tokens themselves.
  *
  * segments() returns RAW, unescaped text in every 'text' segment on
- * purpose: PrintRenderer's dompdf page_text() canvas draw needs the raw
+ * purpose: PrintRenderer's page-number bands (PageBandPainter) need the raw
  * string, its HTML band needs htmlspecialchars(), and the live JS view
  * renders every segment via `textContent` (inherently escape-safe). Each
  * consumer picks the escaping appropriate to where the text lands —

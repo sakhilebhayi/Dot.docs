@@ -3,6 +3,7 @@
 namespace App\Print;
 
 use App\Brand\Brand;
+use App\Documents\DocumentMedia;
 use App\Documents\DocumentStore;
 use App\Documents\Outline\Outline;
 use App\Documents\Render\HtmlRenderer;
@@ -26,10 +27,9 @@ use Barryvdh\DomPDF\Facade\Pdf;
  * knows the page number while it paginates the PDF), so they are left for
  * dompdf: any header/footer template containing them renders as an empty
  * DOM band, and the real text - with {{ page }}/{{ pages }} rewritten to
- * dompdf's own {PAGE_NUM}/{PAGE_COUNT} placeholders - is instead drawn onto
- * every page's canvas by a <script type="text/php"> block calling
- * Canvas::page_text(), dompdf's page-numbering convention (see
- * vendor/dompdf/dompdf/src/Adapter/CPDF.php::page_text()).
+ * {PAGE_NUM}/{PAGE_COUNT} - is instead drawn onto every page by a
+ * <script type="text/php"> block calling Canvas::page_script() with
+ * PageBandPainter, which measures the text so it can be aligned.
  */
 class PrintRenderer
 {
@@ -56,6 +56,7 @@ class PrintRenderer
         $ctx->kinds = $result->kinds;
         $ctx->toc = $result->toc;
         $ctx->vars = $doc->variables ?? [];
+        $ctx->picture = fn (string $src): ?string => self::pictureDataUri($src, (string) $doc->uuid ?: null);
 
         $body = $this->renderer->render($json, $ctx);
         $css = $this->engine->css($style, 'print');
@@ -69,28 +70,46 @@ class PrintRenderer
         $header = $this->band($setup->header, $vars);
         $footer = $this->band($setup->footer, $vars);
 
-        // page_text() draws on the raw PDF canvas, outside the normal CSS
-        // box model, so its x/y offsets are computed here in points rather
-        // than left as guesswork pixels - x sits at the left margin, y
-        // inside the top/bottom margin band (see toPoints() below).
-        $leftPt = self::toPoints($setup->margins['left']);
-        $topPt = self::toPoints($setup->margins['top']);
-        $bottomPt = self::toPoints($setup->margins['bottom']);
+        $page = $setup->points();
+        $small = PageSetup::toPoints(TokenGuard::length($style->tokens['sizes']['small'] ?? null, '9pt'));
+        $muted = TokenGuard::colour($style->tokens['colours']['muted'] ?? null, '#5d5e5a');
 
         return view('print.document', [
             'title' => $doc->title,
             'css' => $css,
             'setup' => $setup,
+            'page' => array_map(fn (float $points): float => round($points, 2), $page),
+            'bodyHeight' => round($page['height'] - $page['top'] - $page['bottom'], 2),
             'body' => $body,
             'headerHtml' => $header['html'],
             'footerHtml' => $footer['html'],
-            'headerPageTextLiteral' => $header['pageText'] === null ? null : self::phpStringLiteral($header['pageText']),
-            'footerPageTextLiteral' => $footer['pageText'] === null ? null : self::phpStringLiteral($footer['pageText']),
-            'pageTextX' => round($leftPt, 2),
-            'headerPageTextY' => round(max($topPt - 14, 4), 2),
-            'footerPageTextYFromBottom' => round(max($bottomPt - 14, 4), 2),
+            'pageTexts' => array_values(array_filter([
+                $this->pageText($header['pageText'], $setup->headerAlign, $page, $page['top'] / 2),
+                $this->pageText($footer['pageText'], $setup->footerAlign, $page, $page['height'] - $page['bottom'] / 2),
+            ])),
+            'bandFont' => self::bandFont($style),
+            'bandSize' => round($small, 2),
+            'bandLine' => round($small * 1.2, 2),
+            'bandColour' => $muted,
+            'bandRgb' => implode(', ', self::rgb($muted)),
             'brand' => $this->brand($doc, $style),
         ])->render();
+    }
+
+    /**
+     * A document's own picture as a data: URI, since the PDF renderer fetches nothing; null for any src the export may
+     * not read (DocumentMedia::exportPath()), which prints as its alternative text.
+     */
+    private static function pictureDataUri(string $src, ?string $owner): ?string
+    {
+        $path = DocumentMedia::exportPath($src, $owner);
+        $mime = $path === null ? '' : (mime_content_type($path) ?: '');
+        // By its bytes, not its name.
+        if ($path === null || ! in_array($mime, ['image/png', 'image/jpeg', 'image/gif', 'image/webp'], true)) {
+            return null;
+        }
+
+        return 'data:'.$mime.';base64,'.base64_encode((string) file_get_contents($path));
     }
 
     /**
@@ -136,12 +155,12 @@ class PrintRenderer
     /**
      * Turns a header/footer template into either a fully-substituted HTML
      * string, or — when it contains {{ page }}/{{ pages }} — the raw text
-     * dompdf's page_text() canvas draw needs (with those two tokens
-     * rewritten to dompdf's own {PAGE_NUM}/{PAGE_COUNT} placeholders).
+     * PageBandPainter's canvas draw needs (with those two tokens
+     * rewritten to {PAGE_NUM}/{PAGE_COUNT}).
      * HeaderFooterBands::segments() is the shared, field-injection-safe
      * split; this method only reassembles it into PrintRenderer's own
      * {html, pageText} shape, so a header/footer that mixes literal text
-     * with a page number renders ENTIRELY via page_text() (dompdf only
+     * with a page number renders ENTIRELY on the canvas (dompdf only
      * knows the page number while it paginates the PDF, so the whole band
      * has to wait for that, not just the number itself) — exactly the
      * binary split this method already made before the extraction.
@@ -198,26 +217,51 @@ class PrintRenderer
     }
 
     /**
-     * Converts a PageSetup margin length (already restricted to
-     * pt|px|mm|cm|em|rem|% by App\Styles\TokenGuard::length()) to PDF
-     * points for page_text()'s x/y offsets: 1mm = 2.8346pt,
-     * 1cm = 28.346pt, 1in = 72pt. A value already in points (or any other
-     * unit TokenGuard allows) passes through as its leading numeric value -
-     * points is what page_text() expects either way.
+     * One header or footer PageBandPainter draws: its text as a PHP literal, and where it goes. All but the text are
+     * numbers this class worked out, and an alignment from PageSetup's own list.
+     *
+     * @param  array{width:float,height:float,top:float,right:float,bottom:float,left:float}  $page
+     * @return array{literal:string,align:string,left:float,width:float,middle:float}|null
      */
-    private static function toPoints(string $length): float
+    private function pageText(?string $text, string $align, array $page, float $middle): ?array
     {
-        if (! preg_match('/^(\d+(?:\.\d+)?)(mm|cm|pt|in)$/', $length, $m)) {
-            return (float) $length;
+        if ($text === null) {
+            return null;
         }
 
-        $value = (float) $m[1];
+        return [
+            'literal' => self::phpStringLiteral($text),
+            'align' => $align,
+            'left' => round($page['left'], 2),
+            'width' => round($page['width'] - $page['left'] - $page['right'], 2),
+            'middle' => round($middle, 2),
+        ];
+    }
 
-        return match ($m[2]) {
-            'mm' => $value * 2.8346,
-            'cm' => $value * 28.346,
-            'in' => $value * 72,
-            default => $value,
+    /** The PDF font family the document's body text falls back to, so both kinds of band look the same (CssBuilder::fontStack()). */
+    private static function bandFont(DocumentStyle $style): string
+    {
+        $body = TokenGuard::fontName($style->tokens['fonts']['body'] ?? null, '');
+
+        return match (true) {
+            str_contains($body, 'Mono') => 'monospace',
+            str_contains($body, 'Serif') => 'serif',
+            default => 'sans-serif',
         };
+    }
+
+    /** @return array{0:float,1:float,2:float} red, green and blue, 0 to 1 */
+    private static function rgb(string $hex): array
+    {
+        $digits = substr($hex, 1);
+        if (strlen($digits) < 6) {
+            $digits = implode('', array_map(fn (string $d): string => $d.$d, str_split($digits)));
+        }
+
+        return [
+            round(hexdec(substr($digits, 0, 2)) / 255, 3),
+            round(hexdec(substr($digits, 2, 2)) / 255, 3),
+            round(hexdec(substr($digits, 4, 2)) / 255, 3),
+        ];
     }
 }

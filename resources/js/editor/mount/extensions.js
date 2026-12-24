@@ -23,7 +23,7 @@ import { DocTextStyle } from '../extensions/textStyle';
 import { Toc } from '../extensions/toc';
 import { Variable } from '../extensions/variable';
 import { ReadOnlyGuard } from '../extensions/readOnlyGuard';
-import { PaginationExtension } from '../pagination/decorations';
+import { PaginationExtension } from '../pagination/plugin';
 import { SlashMenu } from '../ui/slash';
 
 /**
