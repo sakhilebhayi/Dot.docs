@@ -729,6 +729,31 @@ class ImportExportTest extends TestCase
         $this->assertNotSame([], $json['content']);
     }
 
+    public function test_a_docx_with_any_part_cut_short_is_refused_and_the_document_is_kept(): void
+    {
+        $user = User::factory()->create();
+        foreach (['word/document.xml', 'word/styles.xml', 'word/_rels/document.xml.rels'] as $part) {
+            $document = app(DocumentStore::class)->create($user, 'Report');
+            $kept = $document->fresh()->content_json ?? null;
+            $path = tempnam(sys_get_temp_dir(), 'dotdoc_cut_').'.docx';
+            copy(self::FIXTURES.'/sample.docx', $path);
+            $zip = new ZipArchive;
+            $zip->open($path);
+            $whole = (string) $zip->getFromName($part);
+            $this->assertNotSame('', $whole, $part);
+            $zip->addFromString($part, substr($whole, 0, intdiv(strlen($whole), 2)));
+            $zip->close();
+
+            $this->actingAs($user)
+                ->withHeaders(['Accept' => 'application/json'])
+                ->post(route('documents.import', $document->uuid), ['file' => new UploadedFile($path, 'sample.docx', null, null, true)])
+                ->assertStatus(422);
+
+            $this->assertSame($kept, $document->fresh()->content_json ?? null, $part);
+            @unlink($path);
+        }
+    }
+
     public function test_import_rejects_a_corrupt_docx_with_a_422(): void
     {
         $user = User::factory()->create();
