@@ -379,16 +379,6 @@ html[data-focus-by='keyboard'] .page-stage:focus-within .page-sheet {
     margin: 0;
 }
 
-.paper ul.tasks {
-    list-style: none;
-    padding-left: 0;
-}
-
-.paper ul.tasks li[data-checked='true'] {
-    color: color-mix(in srgb, var(--paper-ink) 55%, transparent);
-    text-decoration: line-through;
-}
-
 /* ── Chrome: palette, pickers, slash menu, bubble ────────────────────── */
 
 .dotdoc-overlay {

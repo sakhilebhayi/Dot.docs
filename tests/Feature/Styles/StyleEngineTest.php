@@ -44,6 +44,46 @@ class StyleEngineTest extends TestCase
         }
     }
 
+    /** Tailwind takes the bullets and numbers off every list, so the document's own style has to put them back, wherever it is read. */
+    public function test_lists_keep_their_bullets_numbers_and_tick_boxes_in_every_mode(): void
+    {
+        $this->seed(DocumentStyleSeeder::class);
+        $engine = app(StyleEngine::class);
+        foreach (DocumentStyle::all() as $style) {
+            foreach (['canvas', 'print', 'share'] as $mode) {
+                $css = $engine->css($style, $mode);
+                foreach ([
+                    '.paper ul{list-style:disc}', '.paper ol,.paper ul ol{list-style:decimal}',
+                    '.paper ul.tasks,.paper ul[data-type="taskList"]{list-style:none',
+                    '.paper li[data-checked]>label{position:absolute',
+                    '.paper ul.tasks li[data-checked]::before{content:""',
+                    '.paper ul.tasks li[data-checked="true"]::before{content:"\2713"}',
+                    '.paper ul.tasks li[data-checked="true"]>p{',
+                ] as $rule) {
+                    $this->assertStringContainsString($rule, $css, "{$style->key}/{$mode}");
+                }
+            }
+        }
+    }
+
+    public function test_a_shared_page_carries_the_list_rules_and_the_markup_they_match(): void
+    {
+        $this->seed(DocumentStyleSeeder::class);
+        $user = User::factory()->withPersonalTeam()->create();
+        $this->actingAs($user);
+        $text = fn (string $t): array => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $t]]]];
+        $document = app(DocumentStore::class)->create($user, 'Lists', ['type' => 'doc', 'content' => [
+            ['type' => 'bulletList', 'content' => [['type' => 'listItem', 'content' => $text('A point')]]],
+            ['type' => 'taskList', 'content' => [['type' => 'taskItem', 'attrs' => ['checked' => true], 'content' => $text('Done')]]],
+        ]]);
+        $document->forceFill(['is_public' => true])->save();
+
+        $this->get(route('documents.shared', $document->uuid))->assertOk()
+            ->assertSee('.paper ul{list-style:disc}', false)
+            ->assertSee('<ul class="tasks"', false)
+            ->assertSee('data-checked="true"', false);
+    }
+
     /**
      * Design spec §3: Focus mode hides all chrome (the header, rail and dock), not
      * just the page-break decorations - `.editor-main.dotdoc-mode-focus`
