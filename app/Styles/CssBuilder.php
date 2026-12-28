@@ -56,6 +56,7 @@ class CssBuilder
         $parts[] = $this->paperRule();
         $parts[] = $this->headingRules();
         $parts[] = $this->paragraphRule();
+        $parts[] = $this->listRules();
         $parts[] = $this->tableRules();
         $parts[] = $this->figureRules();
         $parts[] = $this->tocRules();
@@ -184,6 +185,34 @@ class CssBuilder
         return '.paper p{font-family:var(--doc-font-body);font-size:var(--doc-size-body);'.
             'line-height:var(--doc-leading);color:var(--doc-ink);text-align:'.$align.';'.
             'margin:0 0 var(--doc-space-paragraph)}';
+    }
+
+    /**
+     * Bullets, numbers and tick boxes. Tailwind's preflight takes them off every list on screen and dompdf draws its own, so the document's style
+     * says them for all three surfaces: the pages the editor counts, the page a reader sees and the PDF agree.
+     *
+     * A task list is `ul[data-type=taskList]` with a real checkbox in the editor, and `ul.tasks` with none where a document is read
+     * (HtmlRenderer), which gets a drawn box. Both are in every mode: a shared link and an HTML download read the document in 'canvas'. The item stays a plain block in both, so a page can still break inside it (units.js).
+     */
+    private function listRules(): string
+    {
+        $leading = TokenGuard::number($this->tokens['leading'] ?? null, (float) $this->fallback['leading']);
+        // Where a .8em box stands to be in the middle of the first line.
+        $top = round(($leading - .8) / 2, 3).'em';
+
+        return '.paper ul,.paper ol{margin:0;padding:0 0 0 1.8em;font-family:var(--doc-font-body);font-size:var(--doc-size-body);line-height:var(--doc-leading);color:var(--doc-ink)}'.
+            '.paper ul{list-style:disc}.paper ul ul{list-style:circle}.paper ul ul ul{list-style:square}.paper ol,.paper ul ol{list-style:decimal}'.
+            '.paper ul.tasks,.paper ul[data-type="taskList"]{list-style:none;padding-left:0}'.
+            '.paper li[data-checked]{position:relative;padding-left:1.8em}'.
+            // The editor's checkbox.
+            '.paper li[data-checked]>label{position:absolute;top:0;left:0;width:1.8em;height:'.$leading.'em}'.
+            '.paper li[data-checked]>label input{display:block;width:.8em;height:.8em;margin:'.$top.' 0 0}'.
+            // The reader's drawn box. The tick is in DejaVu Sans because the PDF's own fonts have none.
+            '.paper ul.tasks li[data-checked]::before{content:"";position:absolute;top:'.$top.';left:0;width:.8em;height:.8em;border:1px solid var(--doc-ink);'.
+            'font-family:"DejaVu Sans",sans-serif;font-size:1em;line-height:.8;text-align:center}'.
+            '.paper ul.tasks li[data-checked="true"]::before{content:"\2713"}'.
+            // Its own text only: a task inside it can still be open.
+            '.paper ul.tasks li[data-checked="true"]>p{color:var(--doc-muted);text-decoration:line-through}';
     }
 
     private function tableRules(): string
