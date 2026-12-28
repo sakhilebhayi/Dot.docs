@@ -37,6 +37,9 @@
                 <p class="list-sub">
                     This document is a step of a business process in InfoDot{{ $processStep->context ? ': '.$processStep->context : '' }}.
                     Marking it final ticks that step there.
+                    @if ($help = $processStep->stepHelpUrl())
+                        <a href="{{ $help }}" style="color: var(--ink); text-decoration: underline; text-underline-offset: 2px" target="_blank" rel="noopener">Help with this step</a>
+                    @endif
                 </p>
             @endif
 

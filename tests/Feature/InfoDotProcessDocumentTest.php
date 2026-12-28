@@ -145,7 +145,7 @@ class InfoDotProcessDocumentTest extends TestCase
         $document = $this->document();
 
         Livewire::actingAs($this->writer)->test(DocumentSettings::class, ['uuid' => $document->uuid])
-            ->assertSee('Marking it final ticks that step there.')
+            ->assertSee('Marking it final ticks that step there.')->assertSee('Help with this step')->assertSee($this->help(), false)
             ->call('markFinal');
         app()->terminate();
 
@@ -211,5 +211,21 @@ class InfoDotProcessDocumentTest extends TestCase
             ->assertOk()->assertJsonPath("work.{$this->source}.status", 'open');
         $this->withToken($pass)->postJson('/api/connect/v1/work/status', ['company' => '99999999-9999-4999-8999-999999999999', 'sources' => [$this->source]])
             ->assertOk()->assertJsonPath('work', []);
+    }
+
+    public function test_only_a_step_from_infodot_has_help(): void
+    {
+        $this->send()->assertCreated();
+        $work = DocsInfoDotWork::where('source', $this->source)->firstOrFail();
+        $this->assertSame($this->help(), $work->stepHelpUrl());
+
+        foreach ([['link' => null], ['link' => 'http://infodot.test/x'], ['link' => 'javascript:alert(1)'], ['source' => 'brain:action:'.Str::uuid()]] as $change) {
+            $this->assertNull((clone $work)->forceFill($change)->stepHelpUrl());
+        }
+    }
+
+    private function help(): string
+    {
+        return 'https://infodot.test/steps/'.Str::afterLast($this->source, ':').'/help';
     }
 }
