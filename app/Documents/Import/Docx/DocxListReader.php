@@ -31,12 +31,12 @@ final class DocxListReader
     public function listItem(ListItemRun|ListItem $element): array
     {
         $style = $element->getStyle();
-        $numStyleName = (string) $style->getNumStyle();
+        $numStyleName = (string) $style?->getNumStyle();
         $ordered = $this->isOrderedNumbering($numStyleName, $style);
 
         $inline = $element instanceof ListItemRun
             ? $this->runs->inlineChildren($element)
-            : $this->runs->textNodes($element->getTextObject()->getText(), $this->runs->fontMarks($element->getTextObject()->getFontStyle()));
+            : $this->runs->textNodes((string) $element->getTextObject()->getText(), $this->runs->fontMarks($element->getTextObject()->getFontStyle()));
 
         return [
             // Word's `w:ilvl`, which the reader passes straight to
@@ -121,7 +121,7 @@ final class DocxListReader
      * is the only reliable signal — `Style\ListItem::getListType()` is the
      * legacy pre-0.10 field and is never set on a read document.
      */
-    private function isOrderedNumbering(string $numStyleName, Style\ListItem $style): bool
+    private function isOrderedNumbering(string $numStyleName, ?Style\ListItem $style): bool
     {
         $numbering = $numStyleName === '' ? null : Style::getStyle($numStyleName);
         if ($numbering instanceof Numbering) {
@@ -132,7 +132,7 @@ final class DocxListReader
             }
         }
 
-        return in_array($style->getListType(), [
+        return in_array($style?->getListType(), [
             Style\ListItem::TYPE_NUMBER,
             Style\ListItem::TYPE_NUMBER_NESTED,
             Style\ListItem::TYPE_ALPHANUM,

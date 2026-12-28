@@ -36,9 +36,8 @@ final class DocxImageWriter
         // A detached run (DocxBlockWriter::writeHeading()'s Title run) is not
         // in the document's element tree, so an image added to it would never
         // reach the media collection and would write a picture reference
-        // pointing at nothing. getPhpWord() is documented as never null, but
-        // an element never added to a container has none.
-        // @phpstan-ignore identical.alwaysFalse
+        // pointing at nothing. An element never
+        // added to a container has none.
         if ($container->getPhpWord() === null) {
             return;
         }
