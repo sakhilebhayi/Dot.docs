@@ -38,6 +38,9 @@ class TemplateStandardTest extends TestCase
         'meeting-agenda', 'press-release',
     ];
 
+    /** @var list<string> customer acquisition C5 */
+    private const C5_TEMPLATES = ['marketing-permission-request', 'sales-call-guide', 'introduction-request', 'referral-partner-agreement'];
+
     public function test_the_migration_published_the_library(): void
     {
         // RefreshDatabase ran every migration; nothing was seeded by hand.
@@ -46,8 +49,8 @@ class TemplateStandardTest extends TestCase
         foreach ([...self::NEW_TEMPLATES, 'monthly-production-report', 'safety-incident-report', 'board-memorandum', ...array_column(DocumentTemplateSeeder::TEMPLATES, 'key')] as $key) {
             $this->assertContains($key, $keys);
         }
-        $this->assertSame(23, DocumentTemplate::where('is_global', true)->count());
-        $this->assertSame(23, DocumentTemplate::where('status', 'published')->count(), 'built-ins are published, with no review step');
+        $this->assertSame(27, DocumentTemplate::where('is_global', true)->count());
+        $this->assertSame(27, DocumentTemplate::where('status', 'published')->count(), 'built-ins are published, with no review step');
     }
 
     public function test_the_migration_can_run_twice(): void
@@ -62,7 +65,7 @@ class TemplateStandardTest extends TestCase
         $general->up();
         $general->up();
 
-        $this->assertSame(23, DocumentTemplate::count());
+        $this->assertSame(27, DocumentTemplate::count());
         $this->assertEquals($before, DocumentTemplate::orderBy('id')->get()->map->only(['id', 'template_key', 'updated_at', 'content'])->all());
     }
 
@@ -73,7 +76,7 @@ class TemplateStandardTest extends TestCase
 
         $this->seed(StarterTemplateSeeder::class);
 
-        $this->assertSame(23, DocumentTemplate::count(), 'found by name once, not made twice');
+        $this->assertSame(27, DocumentTemplate::count(), 'found by name once, not made twice');
         $this->assertSame('board-memorandum', $old->fresh()->template_key);
         $this->assertSame('InfoDot library', $old->fresh()->owner);
     }
@@ -85,7 +88,7 @@ class TemplateStandardTest extends TestCase
         $this->seed(DocumentTemplateSeeder::class);
 
         $globals = DocumentTemplate::where('is_global', true)->get();
-        $this->assertCount(23, $globals);
+        $this->assertCount(27, $globals);
 
         foreach ($globals as $template) {
             $name = $template->name;
@@ -93,7 +96,7 @@ class TemplateStandardTest extends TestCase
             $this->assertNotEmpty($template->version, "{$name}: version");
             $this->assertContains($template->status, DocumentTemplate::STATUSES, "{$name}: status");
             $this->assertNotEmpty($template->owner, "{$name}: owner");
-            $this->assertSame(StarterTemplateSeeder::REVIEWED_ON, $template->reviewed_on?->toDateString(), "{$name}: reviewed");
+            $this->assertSame(in_array($template->template_key, self::C5_TEMPLATES, true) ? StarterTemplateSeeder::SCRIPTS_REVIEWED_ON : StarterTemplateSeeder::REVIEWED_ON, $template->reviewed_on?->toDateString(), "{$name}: reviewed");
             $this->assertSame($template->reviewed_on?->copy()->addMonths(12)->toDateString(), $template->review_due_on?->toDateString(), "{$name}: due in 12 months");
             $this->assertArrayHasKey((string) $template->jurisdiction, DocumentTemplate::JURISDICTIONS, "{$name}: jurisdiction");
             $this->assertNotEmpty($template->qa_status, "{$name}: QA");
@@ -136,7 +139,7 @@ class TemplateStandardTest extends TestCase
             $this->assertSame($json, $schema->normalise($schema->ensureIds($json)), "{$template['file']}: nothing for the editor to repair");
             $this->assertSame($template['key'], Str::slug($template['name']), 'the key is the name as a slug, as InfoDot links name it');
 
-            if (in_array($template['key'], [...self::NEW_TEMPLATES, ...self::T6_TEMPLATES, ...array_column(DocumentTemplateSeeder::TEMPLATES, 'key')], true)) {
+            if (in_array($template['key'], [...self::NEW_TEMPLATES, ...self::T6_TEMPLATES, ...self::C5_TEMPLATES, ...array_column(DocumentTemplateSeeder::TEMPLATES, 'key')], true)) {
                 $markdown = (string) file_get_contents(resource_path('templates/'.$template['file']));
                 $this->assertDoesNotMatchRegularExpression('/[\x{2014}\x{2013}]/u', $markdown, "{$template['file']}: no long dashes");
                 $this->assertStringNotContainsString('$', $markdown, "{$template['file']}: money is in rand");
@@ -172,6 +175,31 @@ class TemplateStandardTest extends TestCase
         }
     }
 
+    public function test_the_customer_acquisition_templates_name_their_process_and_keep_to_the_law_on_marketing(): void
+    {
+        $byKey = DocumentTemplate::where('is_global', true)->whereIn('template_key', self::C5_TEMPLATES)->get()->keyBy('template_key');
+        $this->assertCount(4, $byKey);
+
+        $this->assertSame(['asking-permission-to-send-marketing-messages'], $byKey['marketing-permission-request']->processes);
+        $this->assertSame(['phoning-people-who-agreed-to-a-call'], $byKey['sales-call-guide']->processes);
+        $this->assertSame(['asking-customers-for-introductions'], $byKey['introduction-request']->processes);
+        $this->assertSame(['working-with-referral-partners'], $byKey['referral-partner-agreement']->processes);
+        foreach (['marketing-permission-request', 'referral-partner-agreement'] as $legal) {
+            $this->assertStringContainsString('A starting point, not legal advice.', strip_tags((string) $byKey[$legal]->content));
+        }
+
+        // Form 4 of the POPIA regulations (April 2025) names these: who asks, the goods or services, the way it is sent and the person's own yes.
+        $request = (string) preg_replace('/\\s+/', ' ', strip_tags((string) $byKey['marketing-permission-request']->content));
+        foreach (['Part A', 'Goods or services', 'How we would send it', 'Part B', 'give my permission', 'Signature', 'reply YES or NO', 'Ask each person once only'] as $part) {
+            $this->assertStringContainsString($part, $request);
+        }
+
+        foreach ($byKey as $key => $template) {
+            $markdown = (string) file_get_contents(resource_path("templates/{$key}.md"));
+            $this->assertDoesNotMatchRegularExpression('/\\b(best|teams?|guarantee[ds]?)\\b/i', $markdown, "{$key}: plain words and no promises");
+        }
+    }
+
     public function test_the_project_proposal_budget_is_in_rand(): void
     {
         User::factory()->withPersonalTeam()->create();
@@ -185,7 +213,7 @@ class TemplateStandardTest extends TestCase
         $proposal->forceFill(['content' => '<h2>Budget</h2><ul><li>Personnel: $[amount]</li></ul>', 'content_json' => null, 'template_key' => null])->save();
         DocumentTemplateSeeder::upgradeExisting();
         $this->assertStringNotContainsString('$', (string) $proposal->fresh()->content);
-        $this->assertSame(23, DocumentTemplate::count(), 'the upgrade never makes a template');
+        $this->assertSame(27, DocumentTemplate::count(), 'the upgrade never makes a template');
     }
 
     public function test_the_four_general_templates_are_rewritten_from_markdown_and_an_old_row_is_brought_up_to_date(): void
@@ -202,7 +230,7 @@ class TemplateStandardTest extends TestCase
 
         $byKey = DocumentTemplate::where('is_global', true)->whereIn('template_key', array_column(DocumentTemplateSeeder::TEMPLATES, 'key'))->get()->keyBy('template_key');
         $this->assertCount(4, $byKey);
-        $this->assertSame(23, DocumentTemplate::count(), 'the rewrite makes no template');
+        $this->assertSame(27, DocumentTemplate::count(), 'the rewrite makes no template');
 
         foreach ($byKey as $key => $template) {
             $this->assertIsArray($template->content_json, "{$key}: stored as Dot.Doc JSON");
@@ -233,7 +261,7 @@ class TemplateStandardTest extends TestCase
 
         $four = DocumentTemplate::whereIn('template_key', array_column(DocumentTemplateSeeder::TEMPLATES, 'key'))->get();
         $this->assertCount(4, $four);
-        $this->assertSame(23, DocumentTemplate::count());
+        $this->assertSame(27, DocumentTemplate::count());
         foreach ($four as $template) {
             $this->assertTrue($template->is_global, "{$template->template_key}: built in");
             $this->assertNull($template->created_by, "{$template->template_key}: belongs to no account, like the starters");

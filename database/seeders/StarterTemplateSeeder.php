@@ -7,6 +7,7 @@ use App\Documents\Render\HtmlRenderer;
 use App\Documents\Render\RenderContext;
 use App\Documents\Schema\DocumentSchema;
 use App\Models\DocumentTemplate;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
 use RuntimeException;
 
@@ -35,8 +36,11 @@ class StarterTemplateSeeder extends Seeder
     /** Twelve months after the review. */
     public const REVIEW_DUE_ON = '2027-12-12';
 
+    /** The day the customer acquisition templates (C5) were written and reviewed. */
+    public const SCRIPTS_REVIEWED_ON = '2026-12-28';
+
     /**
-     * @var list<array{key:string,file:string,name:string,category:string,description:string,style_key:string,page_setup:array<string,mixed>,jurisdiction:string,processes:list<string>,stages:list<string>,notice:?string}>
+     * @var list<array{key:string,file:string,name:string,category:string,description:string,style_key:string,page_setup:array<string,mixed>,jurisdiction:string,processes:list<string>,stages:list<string>,notice:?string,reviewed_on?:string}>
      */
     public const TEMPLATES = [
         [
@@ -288,6 +292,63 @@ class StarterTemplateSeeder extends Seeder
             'stages' => ['grow'],
             'notice' => null,
         ],
+        // Customer acquisition C5: the words and pages for winning customers.
+        [
+            'key' => 'marketing-permission-request',
+            'file' => 'marketing-permission-request.md',
+            'name' => 'Marketing permission request',
+            'category' => 'letter',
+            'description' => 'Asks somebody once whether you may send them marketing, laid out like the Information Regulator\'s Form 4, with a short version for email or WhatsApp.',
+            'style_key' => 'minimal',
+            'page_setup' => ['size' => 'A4', 'orientation' => 'portrait'],
+            'jurisdiction' => 'ZA',
+            'processes' => ['asking-permission-to-send-marketing-messages'],
+            'stages' => ['grow'],
+            'notice' => self::NOT_LEGAL_ADVICE,
+            'reviewed_on' => self::SCRIPTS_REVIEWED_ON,
+        ],
+        [
+            'key' => 'sales-call-guide',
+            'file' => 'sales-call-guide.md',
+            'name' => 'Sales call guide',
+            'category' => 'procedure',
+            'description' => 'One page for the phone: who you may call, an opening, three questions, your offer, answers to what people ask and how to end.',
+            'style_key' => 'technical',
+            'page_setup' => ['size' => 'A4', 'orientation' => 'portrait'],
+            'jurisdiction' => 'ZA',
+            'processes' => ['phoning-people-who-agreed-to-a-call'],
+            'stages' => ['grow'],
+            'notice' => self::NOT_LEGAL_ADVICE,
+            'reviewed_on' => self::SCRIPTS_REVIEWED_ON,
+        ],
+        [
+            'key' => 'introduction-request',
+            'file' => 'introduction-request.md',
+            'name' => 'Introduction request',
+            'category' => 'letter',
+            'description' => 'The words for asking a pleased customer for one introduction, a message they can pass on and a thank you.',
+            'style_key' => 'minimal',
+            'page_setup' => ['size' => 'A4', 'orientation' => 'portrait'],
+            'jurisdiction' => 'ZA',
+            'processes' => ['asking-customers-for-introductions'],
+            'stages' => ['start', 'grow'],
+            'notice' => null,
+            'reviewed_on' => self::SCRIPTS_REVIEWED_ON,
+        ],
+        [
+            'key' => 'referral-partner-agreement',
+            'file' => 'referral-partner-agreement.md',
+            'name' => 'Referral partner agreement',
+            'category' => 'policy',
+            'description' => 'One page for two businesses that recommend each other: who each can help, how a customer is passed on, payment if any, and how it ends.',
+            'style_key' => 'legal',
+            'page_setup' => ['size' => 'A4', 'orientation' => 'portrait'],
+            'jurisdiction' => 'ZA',
+            'processes' => ['working-with-referral-partners'],
+            'stages' => ['grow'],
+            'notice' => self::NOT_LEGAL_ADVICE,
+            'reviewed_on' => self::SCRIPTS_REVIEWED_ON,
+        ],
     ];
 
     public function __construct(
@@ -351,6 +412,7 @@ class StarterTemplateSeeder extends Seeder
                 'processes' => $template['processes'],
                 'stages' => $template['stages'],
                 'notice' => $template['notice'],
+                ...(isset($template['reviewed_on']) ? ['reviewed_on' => $template['reviewed_on'], 'review_due_on' => CarbonImmutable::parse($template['reviewed_on'])->addMonthsNoOverflow(12)->toDateString()] : []),
             ])))->save();
         }
     }
