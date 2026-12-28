@@ -4,8 +4,12 @@ namespace App\Livewire\Documents;
 
 use App\Audit\AuditLogger;
 use App\Documents\DocumentStore;
+use App\Documents\Render\NumberedRender;
+use App\Documents\Render\RenderContext;
 use App\Models\Document;
 use App\Models\DocumentVersion;
+use App\Services\HtmlSanitizer;
+use App\Styles\StyleEngine;
 use App\Support\SignedIn;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -152,6 +156,30 @@ class VersionHistory extends Component
         $this->dispatch('banner-message', style: 'success', message: 'Document restored to version '.$version->version_number.'.');
     }
 
+    /**
+     * The version drawn the way a published page draws the document: from its JSON (its cleaned HTML is converted
+     * when that is all a legacy row has), numbered, and in the document's own style. The stored HTML is never
+     * printed (R2-1 / S-06). It is drawn into a copy of the document that is never saved.
+     *
+     * @return array{previewBody: string, previewCss: string}
+     */
+    private function drawn(?DocumentVersion $version): array
+    {
+        if ($version === null || $this->showDiff) {
+            return ['previewBody' => '', 'previewCss' => ''];
+        }
+
+        $shown = clone $this->document;
+        $shown->content_json = $version->content_json;
+        $shown->content = $version->content_json === null ? app(HtmlSanitizer::class)->clean((string) $version->content_snapshot) : null;
+        $styles = app(StyleEngine::class);
+
+        return [
+            'previewBody' => app(NumberedRender::class)->html($shown, RenderContext::share()),
+            'previewCss' => $styles->css($styles->resolve($shown), 'share'),
+        ];
+    }
+
     public function render(): View
     {
         $versions = DocumentVersion::where('document_id', $this->document->id)
@@ -166,6 +194,7 @@ class VersionHistory extends Component
         return view('livewire.documents.version-history', [
             'versions' => $versions,
             'previewVersion' => $previewVersion,
+            ...$this->drawn($previewVersion),
         ])->layout('layouts.app')->title('Versions of '.$this->document->title);
     }
 }
