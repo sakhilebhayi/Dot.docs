@@ -30,8 +30,9 @@
                  route needs besides the query; no `form` attribute workaround.
     loading      true: the root carries data-dsr-loading (the dropdown's loading line shows, see docs/SEARCH.md "Loading"). A host that
                  re-renders on its own (Livewire) usually toggles the attribute itself and leaves this false.
-    loading-text optional: renders InfoDot's loading line, <p class="dsr-foot dsr-loading" aria-live="polite">, at the end of the
-                 dropdown (InfoDot's reads "Looking in Files and Documents..."). Hidden unless data-dsr-loading is on the root.
+    loading-text optional: renders InfoDot's loading line, <p class="dsr-foot dsr-loading" aria-hidden="true">, at the end of the
+                 dropdown (InfoDot's reads "Looking in Files and Documents..."), and the same words in a role="status" line beside
+                 it: a listbox may hold options only, not an announcement. Both hidden unless data-dsr-loading is on the root.
     escape-clears  true: Escape also empties the box, as InfoDot's does (data-dsr-escape-clear; needs js/dot-search.js)
     page         true (0.7.0): the pill placed in a page, not the header: not centred, no 640px cap (--dsr-page-w caps it),
                  and a 1px edge (--dsr-page-edge) so the cream pill keeps its outline on a light page. Root gets .dsr--page
@@ -115,6 +116,7 @@
     </div>
     @endif
     @if($hasResults)
-        <div id="{{ $listId }}" class="dsr-panel" role="listbox" aria-label="Suggestions" tabindex="-1">@isset($results){{ $results }}@endisset @if(filled($loadingText))<p class="dsr-foot dsr-loading" aria-live="polite">{{ $loadingText }}</p>@endif</div>
+        <div id="{{ $listId }}" class="dsr-panel" role="listbox" aria-label="Suggestions" tabindex="-1">@isset($results){{ $results }}@endisset @if(filled($loadingText))<p class="dsr-foot dsr-loading" aria-hidden="true">{{ $loadingText }}</p>@endif</div>
+        @if(filled($loadingText))<p class="dsr-sr" role="status"><span class="dsr-loading">{{ $loadingText }}</span></p>@endif
     @endif
 </div>
