@@ -439,7 +439,7 @@ class DocumentSettings extends Component
             'brandName' => $kit?->name,
             'usesBrand' => $kit !== null && $this->usesBrand(),
             'finalisedBy' => is_string($finalisedBy) ? $finalisedBy : null,
-            'processStep' => DocsInfoDotWork::where('document_id', $this->document->id)->first(['context']),
+            'processStep' => DocsInfoDotWork::where('document_id', $this->document->id)->first(['source', 'context', 'link']),
         ])
             ->layout('layouts.app')
             ->title('Settings for '.$this->document->title);

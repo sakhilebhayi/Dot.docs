@@ -27,6 +27,21 @@ class DocsInfoDotWork extends Model
     protected $guarded = ['id'];
 
     /**
+     * Where InfoDot explains this step: only a step InfoDot sent, on the site its own link leads to. InfoDot decides there who
+     * may read it; nothing about the work goes along.
+     */
+    public function stepHelpUrl(): ?string
+    {
+        if (preg_match('/^infodot:process-step:([0-9a-f-]{36})$/', (string) $this->source, $step) !== 1) {
+            return null;
+        }
+
+        $site = parse_url((string) $this->link);
+
+        return is_array($site) && ($site['scheme'] ?? null) === 'https' && isset($site['host']) ? 'https://'.$site['host'].'/steps/'.$step[1].'/help' : null;
+    }
+
+    /**
      * Tell InfoDot where the step behind this document stands, straight after the response. A failure is left for
      * InfoDot's own check, which asks again within a minute.
      */
