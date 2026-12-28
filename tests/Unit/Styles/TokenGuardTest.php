@@ -46,7 +46,7 @@ class TokenGuardTest extends TestCase
 
     public function test_length_accepts_every_supported_unit(): void
     {
-        foreach (['11pt', '10px', '25mm', '2cm', '0.6em', '1.5rem', '100%'] as $valid) {
+        foreach (['11pt', '10px', '25mm', '2cm', '1in', '0.6em', '1.5rem', '100%'] as $valid) {
             $this->assertSame($valid, TokenGuard::length($valid, '0pt'));
         }
     }

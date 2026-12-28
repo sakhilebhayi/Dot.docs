@@ -23,3 +23,11 @@ test('on a phone the list, the editor and the sharing page have no serious viola
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
 });
+
+test('on a phone a whole page fits across the screen, in the proportions of A4', async ({ page }) => {
+    await openWelcomePack(page);
+    const sheet = await page.locator('.page-sheet').first().boundingBox();
+    expect(sheet!.x).toBeGreaterThanOrEqual(0);
+    expect(sheet!.x + sheet!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    expect(sheet!.height / sheet!.width).toBeCloseTo(297 / 210, 1);
+});

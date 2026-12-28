@@ -1,9 +1,10 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 import { isInCaption } from '../guards';
+import { breakShortcuts, insertBreak } from './breaks';
 
 /**
- * `pageBreak` from DocumentSchema. On the canvas it is a dashed rule with a
- * label (the ::after content comes from the style sheet CssBuilder builds);
+ * `pageBreak` from DocumentSchema. In the page view it is where the page ends
+ * (pagination/units.js); in Focus, a dashed rule with a label (CssBuilder);
  * in print mode the same element becomes `page-break-after: always`.
  */
 export const PageBreak = Node.create({
@@ -41,14 +42,13 @@ export const PageBreak = Node.create({
     addCommands() {
         return {
             insertPageBreak:
-                () =>
-                ({ commands }) =>
-                    commands.insertContent({ type: this.name }),
+                () => insertBreak({ type: this.name }),
         };
     },
 
     addKeyboardShortcuts() {
         return {
+            ...breakShortcuts(this.editor, this.name),
             // Ctrl/Cmd+Enter, as in Word. Inside a code block Mod-Enter
             // belongs to CodeBlock's "exit code" binding, so defer to it,
             // and inside a figure caption a block insert would split the

@@ -18,12 +18,22 @@
 
 <label class="sr-only" for="doc-view-mode">Page view</label>
 <select id="doc-view-mode" class="tool-select"
-        x-model="viewMode" @change="window.DotDoc.pagination.setMode(viewMode)">
-    <option value="continuous">Continuous</option>
+        x-model="viewMode" @change="window.DotDoc.pagination.setMode(viewMode)"
+        @dotdoc:view-mode.window="viewMode = $event.detail">
+    <option value="continuous">Page view</option>
     <option value="single">Single page</option>
-    <option value="multi-page">Multi-page</option>
+    <option value="multi-page">Overview</option>
     <option value="focus">Focus</option>
     <option value="print-preview">Print preview</option>
+</select>
+
+<label class="sr-only" for="doc-zoom">Zoom</label>
+<select id="doc-zoom" class="tool-select"
+        x-model="zoom" @change="window.DotDoc.pagination.setZoom(zoom)">
+    <option value="auto">Fit</option>
+    @foreach ([50, 75, 90, 100, 125, 150, 200] as $percent)
+        <option value="{{ $percent / 100 }}">{{ $percent }}%</option>
+    @endforeach
 </select>
 
 <button type="button" class="tool tool-mono" aria-pressed="false"

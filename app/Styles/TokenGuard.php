@@ -35,7 +35,7 @@ class TokenGuard
 
     public static function length(mixed $value, string $fallback): string
     {
-        if (is_string($value) && preg_match('/^\d+(\.\d+)?(pt|px|mm|cm|em|rem|%)$/', $value)) {
+        if (is_string($value) && preg_match('/^\d+(\.\d+)?(pt|px|mm|cm|in|em|rem|%)$/', $value)) {
             return $value;
         }
 

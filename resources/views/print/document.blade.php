@@ -7,31 +7,35 @@
         {!! $css !!}
         @page {
             size: {{ $setup->size }} {{ $setup->orientation }};
-            margin: {{ $setup->margins['top'] }} {{ $setup->margins['right'] }} {{ $setup->margins['bottom'] }} {{ $setup->margins['left'] }};
+            margin: {{ $page['top'] }}pt {{ $page['right'] }}pt {{ $page['bottom'] }}pt {{ $page['left'] }}pt;
         }
-        .print-header {
-            position: fixed;
-            top: -{{ $setup->margins['top'] }};
-            left: 0;
-            right: 0;
-            height: {{ $setup->margins['top'] }};
-            display: flex;
-            align-items: center;
-            font-size: 9pt;
-            color: var(--doc-muted, #5d5e5a);
-        }
+        /*
+         * The header and footer stand between the left and right margins, in the middle of the top and bottom ones,
+         * exactly as in the editor. One line each, placed by its own middle: the PDF renderer has no flex.
+         */
+        .print-header,
         .print-footer {
             position: fixed;
-            bottom: -{{ $setup->margins['bottom'] }};
             left: 0;
             right: 0;
-            height: {{ $setup->margins['bottom'] }};
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 9pt;
-            color: var(--doc-muted, #5d5e5a);
+            overflow: hidden;
+            white-space: nowrap;
+            font-family: {{ $bandFont }};
+            font-size: {{ $bandSize }}pt;
+            height: {{ $bandLine }}pt;
+            line-height: {{ $bandLine }}pt;
+            color: {{ $bandColour }};
         }
+        .print-header {
+            top: -{{ $page['top'] / 2 + $bandLine / 2 }}pt;
+            text-align: {{ $setup->headerAlign }};
+        }
+        .print-footer {
+            bottom: -{{ $page['bottom'] / 2 + $bandLine / 2 }}pt;
+            text-align: {{ $setup->footerAlign }};
+        }
+        /* No picture is wider or taller than the page it has to stand on. */
+        .paper img { max-width: 100%; max-height: {{ $bodyHeight }}pt; }
         /* Company letterhead and disclaimer (R2-3c). A table, not flex: the PDF renderer lays tables out reliably. */
         .brand-letterhead { width: 100%; border-collapse: collapse; margin: 0 0 8mm; border-bottom: 0.5pt solid #d5d1c7; }
         .brand-letterhead td { vertical-align: middle; padding: 0 0 4mm; }
@@ -71,16 +75,14 @@
 
     <div class="print-footer">{!! $footerHtml !!}</div>
 
-    @if($headerPageTextLiteral || $footerPageTextLiteral)
+    @if ($pageTexts !== [])
     <script type="text/php">
     if (isset($pdf)) {
-        $font = $fontMetrics->getFont('Helvetica');
-        @if($headerPageTextLiteral)
-        $pdf->page_text({{ $pageTextX }}, {{ $headerPageTextY }}, {!! $headerPageTextLiteral !!}, $font, 9);
-        @endif
-        @if($footerPageTextLiteral)
-        $pdf->page_text({{ $pageTextX }}, $pdf->get_height() - {{ $footerPageTextYFromBottom }}, {!! $footerPageTextLiteral !!}, $font, 9);
-        @endif
+        $pdf->page_script(function ($page, $pages, $canvas, $metrics) {
+            @foreach ($pageTexts as $band)
+            \App\Print\PageBandPainter::paint($canvas, $metrics, $page, $pages, {!! $band['literal'] !!}, '{{ $band['align'] }}', {{ $band['left'] }}, {{ $band['width'] }}, {{ $band['middle'] }}, '{{ $bandFont }}', {{ $bandSize }}, [{{ $bandRgb }}]);
+            @endforeach
+        });
     }
     </script>
     @endif

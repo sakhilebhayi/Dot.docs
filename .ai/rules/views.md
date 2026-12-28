@@ -46,7 +46,7 @@ Night/day is a `theme` cookie (dark|light) read SERVER-SIDE in layouts/app.blade
 | Figures are mono, zero-padded readouts | Figures are plain numerals in the UI font (`.numeral`, `<x-shell.figure>`). No padding, no `aria-hidden` ghost digits, no exemption rows |
 | `.ledger` / `.ledger-row` / `.ledger-val` | `.list` / `.list-row` / `.list-key` / `.list-sub` / `.list-val` |
 | No border-radius above 4px | Radius is deliberate: **8px on interactive surfaces**, **12px on the canvas and on floating panels**. Still never the "rounded card floating in a gutter" pattern — surfaces sit flush against `--ground`/`--surface` |
-| One shadow only, on the paper | **Still true.** `.paper` is the only element in the product with a box-shadow. The rail, dock, sheets, menus and the contextual toolbar are all flat |
+| One shadow only, on the paper | **Still true.** The paper is the only thing in the product with a box-shadow: `.page-sheet`, one per page, in the editor's page view and `.paper` everywhere else. The rail, dock, sheets, menus and the contextual toolbar are all flat |
 | Rails/dock collapse but default open | **Collapsed by default on the editor**, open everywhere else |
 | An empty state is one sentence and one action | One sentence, then up to three actions — and the sentence NAMES what is filtering the list, so every active filter has a way out of it |
 

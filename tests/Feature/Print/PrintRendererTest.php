@@ -2,7 +2,10 @@
 
 namespace Tests\Feature\Print;
 
+use App\Documents\DocumentMedia;
 use App\Documents\DocumentStore;
+use App\Documents\Render\HtmlRenderer;
+use App\Documents\Render\RenderContext;
 use App\Models\User;
 use App\Print\PageSetup;
 use App\Print\PrintRenderer;
@@ -10,6 +13,7 @@ use App\Styles\StyleEngine;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Database\Seeders\DocumentStyleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class PrintRendererTest extends TestCase
@@ -71,34 +75,71 @@ class PrintRendererTest extends TestCase
 
         $html = app(PrintRenderer::class)->html($doc);
 
-        // Per the finding: 1mm = 2.8346pt. x is the left margin in points;
-        // header/footer y sit inside their margin band, not the old
-        // hardcoded (40, 24) / (40, height-30).
-        $leftPt = round(5 * 2.8346, 2);
-        $topPt = round(10 * 2.8346, 2);
-        $bottomPt = round(15 * 2.8346, 2);
+        // Each band: its alignment, the left margin, the width between the margins and the middle of its own margin, in
+        // points. A4 is 595.28 x 841.89 points and 1mm is 2.8346.
+        $this->assertStringContainsString("'Page {PAGE_NUM}', 'left', 14.17, 552.76, 14.17,", $html);
+        $this->assertStringContainsString("'of {PAGE_COUNT}', 'left', 14.17, 552.76, 820.63,", $html);
+        $this->assertStringContainsString('margin: 28.35pt 28.35pt 42.52pt 14.17pt;', $html);
+    }
 
-        $this->assertStringContainsString("page_text({$leftPt},", $html);
-        $this->assertStringNotContainsString('page_text(40,', $html);
-        $this->assertStringNotContainsString('page_text(40, 24,', $html);
+    public function test_the_header_and_footer_stand_where_the_document_puts_them(): void
+    {
+        $this->seed(DocumentStyleSeeder::class);
+        $user = User::factory()->create();
+        $doc = app(DocumentStore::class)->create($user, 'R', null, [
+            'page_setup' => ['header' => 'Plain', 'headerAlign' => 'center', 'footer' => 'Page {{ page }}', 'footerAlign' => 'right'],
+        ]);
 
-        // Header y must be within the top margin band (between 0 and topPt).
-        if (preg_match('/page_text\('.preg_quote((string) $leftPt, '/').', ([\d.]+),/', $html, $m)) {
-            $headerY = (float) $m[1];
-            $this->assertGreaterThan(0.0, $headerY);
-            $this->assertLessThanOrEqual($topPt, $headerY);
-        } else {
-            $this->fail('Expected a header page_text() call using the left margin in points.');
-        }
+        $html = app(PrintRenderer::class)->html($doc);
 
-        // Footer y must be offset from the bottom by less than the bottom margin band.
-        if (preg_match('/get_height\(\) - ([\d.]+)/', $html, $m)) {
-            $footerOffset = (float) $m[1];
-            $this->assertGreaterThan(0.0, $footerOffset);
-            $this->assertLessThanOrEqual($bottomPt, $footerOffset);
-        } else {
-            $this->fail('Expected a footer page_text() call offset from get_height() by the bottom margin.');
-        }
+        $this->assertMatchesRegularExpression('/\.print-header \{[^}]*text-align: center;/', $html);
+        $this->assertStringContainsString("'Page {PAGE_NUM}', 'right',", $html);
+        $this->assertStringStartsWith('%PDF', app(PrintRenderer::class)->pdf($doc));
+
+        $doc->update(['page_setup' => ['headerAlign' => 'left}body{display:none', 'footerAlign' => ['x']]]);
+        $setup = PageSetup::fromDocument($doc, app(StyleEngine::class)->resolve($doc));
+        $this->assertSame(['left', 'left'], [$setup->headerAlign, $setup->footerAlign]);
+    }
+
+    public function test_a_header_row_is_repeated_on_paper_only(): void
+    {
+        $cell = fn (string $type, string $id, string $text): array => ['type' => $type, 'attrs' => ['id' => $id], 'content' => [
+            ['type' => 'paragraph', 'attrs' => ['id' => $id.'p'], 'content' => [['type' => 'text', 'text' => $text]]],
+        ]];
+        $doc = ['type' => 'doc', 'content' => [['type' => 'table', 'attrs' => ['id' => 'tabletab'], 'content' => [
+            ['type' => 'tableRow', 'attrs' => ['id' => 'rowrowr1'], 'content' => [$cell('tableHeader', 'cellce1', 'Item')]],
+            ['type' => 'tableRow', 'attrs' => ['id' => 'rowrowr2'], 'content' => [$cell('tableCell', 'cellce2', 'One')]],
+        ]]]];
+        $renderer = app(HtmlRenderer::class);
+
+        $this->assertMatchesRegularExpression('#<thead><tr[^>]*><th.*Item.*</thead><tbody><tr[^>]*><td.*One#s', $renderer->render($doc, RenderContext::print()));
+        $this->assertStringNotContainsString('<thead>', $renderer->render($doc, RenderContext::share()));
+    }
+
+    public function test_the_pdf_holds_this_documents_own_pictures_and_no_others(): void
+    {
+        $this->seed(DocumentStyleSeeder::class);
+        Storage::fake('local');
+        $png = (string) base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+        $user = User::factory()->create();
+        $store = app(DocumentStore::class);
+        $doc = $store->create($user, 'Pictures');
+        $other = $store->create($user, 'Another');
+        $images = array_map(fn (string $src): array => ['type' => 'image', 'attrs' => ['src' => $src, 'alt' => 'A picture']], [
+            DocumentMedia::put((string) $doc->uuid, 'own.png', $png),
+            DocumentMedia::put((string) $other->uuid, 'theirs.png', $png),
+            DocumentMedia::put((string) $doc->uuid, 'fake.png', '<svg xmlns="http://www.w3.org/2000/svg"/>'),
+            'https://example.com/remote.png',
+            '/storage/../../.env.png',
+        ]);
+        // Straight onto the row: a hand-written src, as an autosave can carry.
+        $doc->forceFill(['content_json' => ['type' => 'doc', 'content' => $images]])->save();
+
+        $html = app(PrintRenderer::class)->html($doc->refresh());
+
+        $this->assertSame(1, substr_count($html, 'src="data:image/png;base64,'.base64_encode($png).'"'));
+        $this->assertSame(1, substr_count($html, 'src="data:'));
+        $this->assertStringStartsWith('%PDF', app(PrintRenderer::class)->pdf($doc));
     }
 
     public function test_php_eval_is_disabled_when_no_page_number_template(): void

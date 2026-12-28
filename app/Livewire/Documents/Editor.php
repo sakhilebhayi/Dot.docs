@@ -242,7 +242,7 @@ class Editor extends Component
      *     toc: list<array{id:string,level:int,text:string,number:string}>,
      *     figures: list<array{id:string,number:string,text:string}>,
      *     tables: list<array{id:string,number:string,text:string}>,
-     *     pageSetup: array{size:string,orientation:string,margins:array{top:string,right:string,bottom:string,left:string},header:string,footer:string},
+     *     pageSetup: array{size:string,orientation:string,margins:array{top:string,right:string,bottom:string,left:string},header:string,footer:string,headerAlign:string,footerAlign:string},
      *     headerSegments: list<array{type:'text'|'field',value:string}>,
      *     footerSegments: list<array{type:'text'|'field',value:string}>,
      * }

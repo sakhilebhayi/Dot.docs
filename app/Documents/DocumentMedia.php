@@ -29,6 +29,14 @@ class DocumentMedia
     /** One file name: what upload and import write, and all the route accepts. */
     public const FILE = '[A-Za-z0-9][A-Za-z0-9-]{0,80}\.(?:webp|png|jpe?g|gif)';
 
+    /**
+     * The public-disk `src` values an export will embed: every segment starting with an alphanumeric (so no `.` or
+     * `..` segment can appear), ending in an image extension this app stores. DocumentSchema puts no format
+     * constraint on a src and content reaches the store straight from the autosave endpoint, so this is where a
+     * hand-written traversal src is refused.
+     */
+    private const PUBLIC_SRC = '#^/storage/[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*\.(?:png|jpe?g|gif|webp)$#i';
+
     /** Session key set when a visitor unlocks a password-protected link to this document. */
     public static function unlockKey(string $uuid): string
     {
@@ -51,6 +59,36 @@ class DocumentMedia
         }
 
         return self::file($m[1], $m[2]);
+    }
+
+    /**
+     * The file an export of the document $owner may embed for `src`, or null when it names anything else: a remote
+     * URL, a file type this app does not store, a path that climbs out of the disk, another document's picture. Used
+     * by the Word export (DocxImageWriter) and the PDF (App\Print\PrintRenderer).
+     *
+     * Private pictures (R2-1 / S-13): the exporter already passed the document's own access check, so it reads them
+     * directly, but only this document's own: pasting another document's address cannot pull its file into this
+     * export. Public ones: the pattern refuses a bad path before one is built, and realpath() then proves that what
+     * the src resolves to is still under the disk root, the only check a symlink cannot walk around. A src that
+     * fails is skipped by the caller, never thrown: an export that 500s is worse than one missing a picture.
+     */
+    public static function exportPath(string $src, ?string $owner): ?string
+    {
+        if (str_starts_with($src, self::PREFIX)) {
+            return $owner !== null && str_starts_with($src, self::PREFIX.$owner.'/') ? self::path($src) : null;
+        }
+
+        if (preg_match(self::PUBLIC_SRC, $src) !== 1) {
+            return null;
+        }
+
+        $root = realpath(Storage::disk('public')->path(''));
+        $path = realpath(Storage::disk('public')->path(substr($src, strlen('/storage/'))));
+        if ($root === false || $path === false || ! is_file($path)) {
+            return null;
+        }
+
+        return str_starts_with($path, rtrim($root, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR) ? $path : null;
     }
 
     public static function file(string $uuid, string $file): ?string

@@ -17,6 +17,20 @@ for (const [label, path] of [
     });
 }
 
+test('a long documents list loads the rest as it is scrolled, without an error', async ({ browser }) => {
+    const page = await as(browser, users.outsider);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('response', (response) => void (response.status() >= 500 && errors.push(`${response.status()} ${response.url()}`)));
+    await page.goto('/documents');
+    await expect(page.getByRole('link', { name: /Shelf \d\d/ }).first()).toBeVisible();
+    await page.getByRole('link', { name: /Shelf \d\d/ }).last().scrollIntoViewIfNeeded();
+    await expect(page.getByText('All of them are listed')).toBeVisible();
+    await expect(page.getByRole('link', { name: /Shelf 01/ }).first()).toBeVisible();
+    await expect(page.locator('#livewire-error')).toHaveCount(0);
+    expect(errors).toEqual([]);
+});
+
 test('document settings and history have no critical accessibility violations', async ({ browser }) => {
     const page = await as(browser, users.owner);
     const base = (await openWelcomePack(page)).replace(/\/edit$/, '');

@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
@@ -60,6 +61,10 @@ class DocumentSettings extends Component
 
     public string $footer = '';
 
+    public string $headerAlign = PageSetup::DEFAULT_ALIGNMENT;
+
+    public string $footerAlign = PageSetup::DEFAULT_ALIGNMENT;
+
     public function mount(string $uuid): void
     {
         $this->document = Document::where('uuid', $uuid)->firstOrFail();
@@ -83,6 +88,8 @@ class DocumentSettings extends Component
         $this->marginLeft = $setup->margins['left'];
         $this->header = $setup->header;
         $this->footer = $setup->footer;
+        $this->headerAlign = $setup->headerAlign;
+        $this->footerAlign = $setup->footerAlign;
     }
 
     /**
@@ -108,6 +115,8 @@ class DocumentSettings extends Component
             'marginLeft' => ['required', 'string', 'regex:'.self::MARGIN_REGEX],
             'header' => 'nullable|string|max:200',
             'footer' => 'nullable|string|max:200',
+            'headerAlign' => ['required', Rule::in(PageSetup::ALIGNMENTS)],
+            'footerAlign' => ['required', Rule::in(PageSetup::ALIGNMENTS)],
         ]);
 
         $this->document->update([
@@ -127,7 +136,7 @@ class DocumentSettings extends Component
     }
 
     /**
-     * The header and footer are stored only when they differ from what the style (and the company brand) gives:
+     * The header and footer, and where they stand, are stored only when they differ from what the style (and the company brand) gives:
      * saving the margins must not freeze the brand's footer into this document, or a later change to the brand
      * would never reach it (R2-3c).
      *
@@ -141,6 +150,12 @@ class DocumentSettings extends Component
 
         foreach (['header' => $this->header, 'footer' => $this->footer] as $band => $value) {
             if ($value !== (string) ($page[$band] ?? '')) {
+                $overrides[$band] = $value;
+            }
+        }
+
+        foreach (['headerAlign' => $this->headerAlign, 'footerAlign' => $this->footerAlign] as $band => $value) {
+            if ($value !== ($page[$band] ?? PageSetup::DEFAULT_ALIGNMENT)) {
                 $overrides[$band] = $value;
             }
         }

@@ -27,8 +27,7 @@ export async function openWelcomePack(page: Page): Promise<string> {
 
 /** Puts the caret at the end of the document's last paragraph and types. */
 export async function typeAtEnd(page: Page, text: string): Promise<void> {
-    // `.ProseMirror > p`: the document's own paragraphs. In Pages view the header and footer bands are <p>s too, inside
-    // the page-boundary widgets, and `.ProseMirror p` last was the footer band - a click there put the caret at 1.
+    // `.ProseMirror > p`: a paragraph of the document itself, not one inside a list or a table.
     const last = page.locator('.ProseMirror > p').last();
     await last.click();
     await page.keyboard.press('End');

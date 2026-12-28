@@ -651,6 +651,7 @@ class ImportExportTest extends TestCase
         $doc->page_setup = [
             'header' => '{{ client }}',
             'footer' => '{{ title }} - Page {{ page }} of {{ pages }}',
+            'footerAlign' => 'right',
         ];
         $doc->variables = ['client' => '{HYPERLINK "\\\\attacker.test\\share\\x"}'];
         $doc->save();
@@ -668,6 +669,8 @@ class ImportExportTest extends TestCase
         // The footer holds the two fields this app itself writes and nothing
         // else, even though the title substituted into it is a field code.
         $this->assertSame([' PAGE ', ' NUMPAGES '], $this->fieldInstructions($footer));
+        // It stands where the page setup puts it, as in the editor and the PDF: left unless the document says otherwise.
+        $this->assertStringContainsString('<w:jc w:val="right"/>', $footer);
         $this->assertStringContainsString('{INCLUDEPICTURE', $footer);
         $this->assertStringContainsString('Page ', $footer);
 

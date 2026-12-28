@@ -1,4 +1,5 @@
 import { Node, mergeAttributes } from '@tiptap/core';
+import { breakShortcuts, insertBreak } from './breaks';
 
 /**
  * `sectionBreak{setup}` from DocumentSchema. `setup` is a page-setup override
@@ -59,9 +60,11 @@ export const SectionBreak = Node.create({
     addCommands() {
         return {
             insertSectionBreak:
-                (setup = {}) =>
-                ({ commands }) =>
-                    commands.insertContent({ type: this.name, attrs: { setup } }),
+                (setup = {}) => insertBreak({ type: this.name, attrs: { setup } }),
         };
+    },
+
+    addKeyboardShortcuts() {
+        return breakShortcuts(this.editor, this.name);
     },
 });
