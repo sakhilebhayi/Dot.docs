@@ -8,6 +8,7 @@ use App\Livewire\Documents\VersionHistory;
 use App\Models\Document;
 use App\Models\DocumentVersion;
 use App\Models\User;
+use Database\Seeders\DocumentStyleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
@@ -135,5 +136,41 @@ class VersionHistoryTest extends TestCase
             DocumentVersion::where('document_id', $doc->id)->orderBy('id')->get()
                 ->map(fn (DocumentVersion $row) => [$row->version_number, $row->kind])->all(),
         );
+    }
+
+    public function test_an_old_version_is_drawn_in_the_documents_style_with_its_lists(): void
+    {
+        $this->seed(DocumentStyleSeeder::class);
+        $user = User::factory()->withPersonalTeam()->create();
+        $text = fn (string $t): array => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => $t]]]];
+        $store = app(DocumentStore::class);
+        $doc = $store->create($user, 'Lists', ['type' => 'doc', 'content' => [
+            ['type' => 'bulletList', 'content' => [['type' => 'listItem', 'content' => $text('An old point')]]],
+            ['type' => 'taskList', 'content' => [['type' => 'taskItem', 'attrs' => ['checked' => true], 'content' => $text('Done then')]]],
+        ]]);
+        $version = $store->cutVersion($doc, $user, 'named');
+        $store->save($doc, ['type' => 'doc', 'content' => $text('What it says now')], $user);
+        $stored = $doc->fresh()?->getAttributes();
+
+        $html = Livewire::actingAs($user)->test(VersionHistory::class, ['uuid' => $doc->uuid])
+            ->call('preview', $version->id)->html();
+
+        $this->assertStringContainsString('.paper ul{list-style:disc}', $html);
+        $this->assertStringContainsString('An old point', $html);
+        $this->assertMatchesRegularExpression('/<ul class="tasks"[^>]*>\s*<li[^>]*data-checked="true"/', $html);
+        $this->assertStringNotContainsString('What it says now', $html);
+        $this->assertSame($stored, $doc->fresh()?->getAttributes(), 'looking at a version changes nothing');
+    }
+
+    public function test_a_version_from_before_json_is_drawn_from_its_html(): void
+    {
+        $user = User::factory()->withPersonalTeam()->create();
+        $doc = app(DocumentStore::class)->create($user, 'Legacy');
+        $version = $this->makeVersion($doc->id, $user->id, 9, '<h2>Then</h2><ul><li><p>Legacy point</p></li></ul>');
+
+        $html = Livewire::actingAs($user)->test(VersionHistory::class, ['uuid' => $doc->uuid])
+            ->call('preview', $version->id)->html();
+
+        $this->assertMatchesRegularExpression('/<ul[^>]*>\s*<li[^>]*>.*Legacy point/s', $html);
     }
 }
