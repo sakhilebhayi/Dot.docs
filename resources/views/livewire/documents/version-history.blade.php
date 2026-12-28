@@ -127,9 +127,10 @@
                     </div>
 
                     <div class="canvas u-py-4">
+                        <style>{!! $previewCss !!}</style>
                         <article class="paper u-fill-pad">
-                            {{-- Old versions' HTML through the sanitiser (R2-1 / S-06): it was stored as written. --}}
-                            {!! app(\App\Services\HtmlSanitizer::class)->clean((string) $previewVersion->content_snapshot) !!}
+                            {{-- Rendered from the version's JSON, never its stored HTML (R2-1 / S-06): see VersionHistory::drawn(). --}}
+                            {!! $previewBody !!}
                         </article>
                     </div>
                 </div>
