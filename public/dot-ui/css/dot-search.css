@@ -3,7 +3,7 @@
  * Load order: dot-fonts.css, dot-tokens.css, dot-search.css.
  *
  * The pill reproduces the FINAL computed values of InfoDot's header search (.ix-search), verified in a browser
- * (tests/compare/). The dropdown reproduces .ix-results. The compact filter reproduces InfoDot's 36px .ix-input.
+ * (tests/compare/). The dropdown reproduces .ix-results. Since 0.7.0 the in-page filter is the same pill (no arrow).
  */
 
 /* ---- scoped reset: only what a host's preflight would otherwise decide for us ---- */
@@ -26,7 +26,8 @@
     -webkit-font-smoothing: antialiased;
 }
 
-.dsr form {
+.dsr form,
+.dsr .dsr-form {
     margin: 0;
     padding: 0;
 }
@@ -381,66 +382,91 @@
     }
 }
 
-/* ---- compact filter: InfoDot's 36px .ix-input, for in-page filters (not the pill) ---- */
+/* ---- in-page search (0.7.0, owner 2026-12-15: "all search boxes should look like the one in the navbar") ----
+   Two ways in, one look: the pill above.
+   1. <x-dot.search :page="true">: the full pill (arrow circle, optional dropdown) placed in a page: not centred, no 640px cap.
+      :form="false" draws it without a <form> of its own (the arrow submits the surrounding form); :go="false" leaves the
+      arrow out, for a live filter that has nothing to submit.
+   2. .dsr-filter (<x-dot.filter-search>, or a host's own input with the class): the pill with no arrow, on a bare input.
+   Off the dark header bar the cream pill would sit on a light page with only its soft under-shadow, so in a page it also
+   carries a 1px edge, --dsr-page-edge (any ancestor may map it). The header pill is unchanged.
+   0.7.1 (owner, 2026-12-16): the edge is ink at 55%, so the pill's outline reaches 3:1 against a light page (3.4:1 to 3.7:1 from
+   #e0e0e0 to white; WCAG 1.4.11). At 16% it was 1.4:1 and the cream fill itself is about 1.05:1, so the box was hard to see. */
+.dsr.dsr--page {
+    max-width: var(--dsr-page-w, none);
+    margin: 0;
+}
+
+.dsr.dsr--page .dsr-input,
+.dsr.dsr--page .dsr-input:focus,
+.dsr.dsr--page .dsr-input:focus-visible {
+    box-shadow: var(--dsr-shadow), 0 0 0 1px var(--dsr-page-edge, rgba(27, 33, 36, 0.55));
+}
+
+.dsr.dsr--nogo .dsr-input {
+    padding-right: var(--dsr-pad-l);
+}
+
 /* display has zero specificity: a host's plain `.toolbar .dsr-filter { display: none }` at a breakpoint wins without a longer selector */
 :where(.dsr-filter) {
     display: block;
 }
 
 .dsr-filter {
+    box-sizing: border-box;
     width: 100%;
-    height: var(--dsr-filter-h);
+    height: var(--dsr-h);
+    min-height: var(--dsr-h);
     margin: 0;
-    padding: 0 12px;
-    border: 1px solid var(--dsr-filter-border, var(--dsr-rule-strong));
-    border-radius: var(--dsr-filter-radius);
-    background: var(--dsr-filter-bg, var(--dsr-panel));
+    padding: 0 var(--dsr-pad-l);
+    border: 0;
+    border-radius: var(--dsr-radius);
+    background: var(--dsr-pill-bg);
     background-image: none;
-    color: var(--dsr-filter-ink, var(--dsr-text));
-    font: 400 var(--dot-text-body-sm-size, 0.875rem)/1.5 var(--dsr-font);
+    color: var(--dsr-pill-ink);
+    font: 400 var(--dot-search-input-size, 0.9375rem)/1.5 var(--dsr-font);
+    letter-spacing: normal;
+    text-overflow: ellipsis;
+    caret-color: var(--dsr-pill-ink);
     -webkit-appearance: textfield;
     appearance: textfield;
-    box-shadow: none;
-    transition: border-color 0.12s var(--dsr-ease), box-shadow 0.12s var(--dsr-ease);
+    box-shadow: var(--dsr-shadow), 0 0 0 1px var(--dsr-page-edge, rgba(27, 33, 36, 0.55));
+    transition: box-shadow 0.12s var(--dsr-ease);
 }
 
 .dsr-filter::placeholder {
-    color: var(--dsr-filter-placeholder, var(--dsr-text-3));
+    color: var(--dsr-placeholder);
     opacity: 1;
 }
 
-/* The doubled class lifts these to (0,3,0), above a host's global `input:focus` or `input[type=search]:focus`
-   (0,2,1), so the filter keeps its own border in every host. The border change stays; the keyboard ring is added on top. */
+/* The doubled class lifts these to (0,3,0), above a host's global `input:focus` or `input[type=search]:focus` (0,2,1), so the
+   pill keeps its own look in every host. Focus is the header pill's: white, and the gold ring. */
 .dsr-filter.dsr-filter:hover {
-    border-color: var(--dsr-filter-border-hover, var(--dsr-text-3));
+    border: 0;
 }
 
 .dsr-filter.dsr-filter:focus,
 .dsr-filter.dsr-filter:focus-visible {
-    outline: none;
-    border-color: var(--dsr-filter-border-focus, var(--dsr-text));
-    box-shadow: none;
-}
-
-/* Keyboard focus ring: 2px, 1px off the border, in --dsr-focus-ring (default: the pill's gold; a host maps its accent on any
-   ancestor). A real `outline`, not a box-shadow, so forced-colors / high-contrast modes keep it. Same weight as the pill. */
-.dsr-filter.dsr-filter:focus-visible {
-    outline: 2px solid var(--dsr-focus-ring, var(--dsr-ring, #f0bc2e));
-    outline-offset: 1px;
+    background: var(--dsr-pill-bg-focus);
+    color: var(--dsr-pill-ink);
+    border: 0;
+    outline: 2px solid var(--dsr-ring);
+    outline-offset: 0;
+    box-shadow: var(--dsr-shadow), 0 0 0 1px var(--dsr-page-edge, rgba(27, 33, 36, 0.55));
 }
 
 @media (forced-colors: active) {
-    .dsr-filter.dsr-filter:focus-visible {
+    .dsr-filter.dsr-filter:focus-visible,
+    .dsr .dsr-input:focus-visible {
         outline: 2px solid Highlight;
     }
 }
 
-/* touch and small screens: 44px high, and 16px type so iOS does not zoom the page on focus. Both are tokens a host may map
-   on any ancestor (a dense host: --dsr-filter-h-touch: 36px). The desktop 14px and --dsr-filter-h are untouched. */
+/* touch and small screens: 44px (it already is), and 16px type so iOS does not zoom the page on focus */
 @media (pointer: coarse), (max-width: 768px) {
     .dsr-filter {
-        height: var(--dsr-filter-h-touch, 44px);
-        min-height: var(--dsr-filter-h-touch, 44px);
+        height: 44px;
+        min-height: 44px;
         font-size: var(--dsr-filter-fs-touch, 16px);
     }
 }

@@ -339,36 +339,30 @@
     width: min(320px, 100%);
 }
 
+/* 0.7.0: the platform filter is the header's search pill too (owner 2026-12-15: every search box looks like the navbar's).
+   The magnifier is not part of the pill, so it is hidden; the markup keeps it for older hosts. */
 .dsw-filter__icon {
-    position: absolute;
-    left: 12px;
-    top: 50%;
-    width: 20px;
-    height: 20px;
-    margin-top: -10px;
-    fill: none;
-    stroke: var(--dsw-ink-2);
-    stroke-width: 1.7;
-    stroke-linecap: round;
-    pointer-events: none;
+    display: none;
 }
 
 .dsw .dsw-filter input {
     display: inline-block;
+    box-sizing: border-box;
     width: 100%;
-    height: 42px;
-    padding: 0 14px 0 40px;
-    border: 2px solid var(--dsw-ink);
-    border-radius: var(--dsw-radius);
-    background: var(--dsw-tile-surface);
-    color: var(--dsw-tile-ink);
-    font: 500 15px var(--dsw-font);
+    height: var(--dsr-h, 44px);
+    padding: 0 var(--dsr-pad-l, 22px);
+    border: 0;
+    border-radius: var(--dsr-radius, 999px);
+    background: var(--dsr-pill-bg, #f6f4ee);
+    color: var(--dsr-pill-ink, #1b2124);
+    font: 400 var(--dot-search-input-size, 0.9375rem)/1.5 var(--dsr-font, var(--dsw-font));
+    box-shadow: var(--dsr-shadow, 0 10px 28px -14px rgba(0, 0, 0, 0.55)), 0 0 0 1px var(--dsr-page-edge, rgba(27, 33, 36, 0.55));
     -webkit-appearance: none;
     appearance: none;
 }
 
 .dsw .dsw-filter input::placeholder {
-    color: #6b767b;
+    color: var(--dsr-placeholder, #5b666b);
     opacity: 1;
 }
 
@@ -378,19 +372,20 @@
 }
 
 /* The focus look is stated here, one step above a host's global `input:focus { border-color: ... }` or
-   `input[type=search]:focus { ... }`: the filter keeps its own border and ring in every host. */
+   `input[type=search]:focus { ... }`: the filter keeps the pill's white and gold ring in every host. */
 .dsw .dsw-filter input:focus,
 .dsw .dsw-filter input:focus-visible {
-    border-color: var(--dsw-ink);
-    box-shadow: none;
-    outline: 3px solid var(--dsw-stencil);
+    border: 0;
+    background: var(--dsr-pill-bg-focus, #fff);
+    box-shadow: var(--dsr-shadow, 0 10px 28px -14px rgba(0, 0, 0, 0.55)), 0 0 0 1px var(--dsr-page-edge, rgba(27, 33, 36, 0.55));
+    outline: 2px solid var(--dsr-ring, #f0bc2e);
     outline-offset: 0;
 }
 
 /* forced-colors / high-contrast: the ring is a real outline in a system colour, never a colour the mode would drop */
 @media (forced-colors: active) {
     .dsw .dsw-filter input:focus-visible {
-        outline: 3px solid Highlight;
+        outline: 2px solid Highlight;
     }
 }
 

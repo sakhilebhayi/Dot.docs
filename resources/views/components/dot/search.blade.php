@@ -33,6 +33,11 @@
     loading-text optional: renders InfoDot's loading line, <p class="dsr-foot dsr-loading" aria-live="polite">, at the end of the
                  dropdown (InfoDot's reads "Looking in Files and Documents..."). Hidden unless data-dsr-loading is on the root.
     escape-clears  true: Escape also empties the box, as InfoDot's does (data-dsr-escape-clear; needs js/dot-search.js)
+    page         true (0.7.0): the pill placed in a page, not the header: not centred, no 640px cap (--dsr-page-w caps it),
+                 and a 1px edge (--dsr-page-edge) so the cream pill keeps its outline on a light page. Root gets .dsr--page
+    form         false (0.7.0): no <form> of its own, for a box inside a bigger form (a filter bar): the arrow submits that
+                 form. action, method, form-attributes, hidden-fields and extra-hidden are then not rendered
+    go           false (0.7.0): no arrow circle, for a live filter (x-model, wire:model) with nothing to submit. Root gets .dsr--nogo
   Slots
     results      the host's dropdown markup, rendered inside .dsr-panel
     extra-hidden raw markup rendered inside the form, after the hidden fields, e.g. a CSRF field or hidden inputs the host builds itself
@@ -57,6 +62,9 @@
     'loading' => false,
     'loadingText' => null,
     'escapeClears' => false,
+    'page' => false,
+    'form' => true,
+    'go' => true,
 ])
 @php
     $inputId = $id ?? $attributes->get('id') ?? 'dsr-'.(trim((string) preg_replace('/[^A-Za-z0-9_-]+/', '-', (string) $name), '-') ?: 'search');
@@ -84,20 +92,28 @@
         $inputAttrs += ['role' => 'combobox', 'aria-autocomplete' => 'list', 'aria-controls' => $listId, 'aria-expanded' => 'false'];
     }
 @endphp
-<div {{ $rootBag->except(['data-dsr', 'data-dsr-shortcut', 'data-dsr-loading', 'data-dsr-escape-clear', 'data-dsr-nav', 'data-dsr-enter-first'])->class(['dsr', 'dsr--nohint' => ! $hint]) }} data-dsr @if($bindKey) data-dsr-shortcut @endif @if($loading) data-dsr-loading @endif @if($escapeClears) data-dsr-escape-clear @endif @if($resultsNav) data-dsr-nav @endif @if($resultsNav && $enterFirst) data-dsr-enter-first @endif>
+<div {{ $rootBag->except(['data-dsr', 'data-dsr-shortcut', 'data-dsr-loading', 'data-dsr-escape-clear', 'data-dsr-nav', 'data-dsr-enter-first'])->class(['dsr', 'dsr--nohint' => ! $hint, 'dsr--page' => $page, 'dsr--nogo' => ! $go]) }} data-dsr @if($bindKey) data-dsr-shortcut @endif @if($loading) data-dsr-loading @endif @if($escapeClears) data-dsr-escape-clear @endif @if($resultsNav) data-dsr-nav @endif @if($resultsNav && $enterFirst) data-dsr-enter-first @endif>
     <label for="{{ $inputId }}" class="dsr-sr">{{ $label }}</label>
+    @if($form)
     <form {{ $formBag->merge($formDefaults) }}>
         @foreach($hiddenInputs as [$hiddenName, $hiddenValue])
             <input type="hidden" name="{{ $hiddenName }}" value="{{ $hiddenValue }}">
         @endforeach
         @isset($extraHidden){{ $extraHidden }}@endisset
+    @else
+    <div class="dsr-form">
+    @endif
         <input
             {{ $attributes->except(['id'])->merge($inputAttrs)->class(['dsr-input']) }}
             @if($wire) wire:model.live.debounce.400ms="{{ $wire }}" @endif
         />
         @if($hint)<kbd class="dsr-kbd" aria-hidden="true">{{ $hint }}</kbd>@endif
-        <button type="submit" class="dsr-go" aria-label="{{ $label }}"><span class="dsr-arrow" aria-hidden="true"></span></button>
+        @if($go)<button type="submit" class="dsr-go" aria-label="{{ $label }}"><span class="dsr-arrow" aria-hidden="true"></span></button>@endif
+    @if($form)
     </form>
+    @else
+    </div>
+    @endif
     @if($hasResults)
         <div id="{{ $listId }}" class="dsr-panel" role="listbox" aria-label="Suggestions" tabindex="-1">@isset($results){{ $results }}@endisset @if(filled($loadingText))<p class="dsr-foot dsr-loading" aria-live="polite">{{ $loadingText }}</p>@endif</div>
     @endif

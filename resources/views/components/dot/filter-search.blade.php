@@ -1,5 +1,6 @@
 {{--
-  <x-dot.filter-search>: the compact in-page filter (InfoDot's 36px .ix-input), NOT the pill.
+  <x-dot.filter-search>: an in-page filter. Since 0.7.0 it is the header's search pill without the arrow (owner 2026-12-15:
+  every search box looks like the navbar's); before, a 36px box like InfoDot's .ix-input.
   Presentation only. Props: name (default "q"), placeholder, value, label (aria-label, default "Filter"), id.
   The id is "dsr-filter-<name>" unless given, the same on every render (snapshots, Livewire morphs); pass an id when
   two filters with the same name share a page. The input also carries data-dsr-filter, a stable hook for tests and scripts:
