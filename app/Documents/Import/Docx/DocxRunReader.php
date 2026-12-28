@@ -64,7 +64,7 @@ final class DocxRunReader
         }
 
         if ($element instanceof Text) {
-            return $this->textNodes($element->getText(), $this->fontMarks($element->getFontStyle()));
+            return $this->textNodes((string) $element->getText(), $this->fontMarks($element->getFontStyle()));
         }
 
         if ($element instanceof TextRun) {

@@ -29,7 +29,7 @@ final class DocxTableReader
 
     private function isHeaderRow(Row $row): bool
     {
-        return $row->getStyle()->isTblHeader();
+        return (bool) $row->getStyle()?->isTblHeader();
     }
 
     /** @return list<PmNode> */
