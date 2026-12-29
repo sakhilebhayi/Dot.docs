@@ -420,6 +420,7 @@ class FilesServiceTest extends TestCase
         DB::enableQueryLog();
         $name = UniqueName::for($root->fresh(), 'budget');
         $documentQueries = collect(DB::getQueryLog())->pluck('query')
+            ->map(fn (string $q) => str_replace('`', '"', $q))
             ->filter(fn (string $q) => str_contains($q, 'from "documents"'));
 
         $this->assertSame('budget (2)', $name);

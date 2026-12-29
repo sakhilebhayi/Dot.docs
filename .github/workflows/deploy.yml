@@ -157,7 +157,7 @@ jobs:
                 local COPIER TABLES
                 COPIER="$(mktemp)"
                 git show "$DEPLOY_SHA:scripts/deploy/mariadb-copy.php" > "$COPIER"
-                if ! TABLES="$(DEPLOY_PATH="$PWD" OUT="$PRE" $PHP "$COPIER")"; then
+                if ! TABLES="$(DEPLOY_PATH="$PWD" OUT="$PWD/$PRE" $PHP "$COPIER")"; then
                   rm -f "$COPIER" "$PRE"; echo "::error::pre-deploy backup failed; nothing was changed"; exit 1
                 fi
                 rm -f "$COPIER"

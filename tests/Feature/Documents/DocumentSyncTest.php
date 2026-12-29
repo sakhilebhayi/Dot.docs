@@ -90,7 +90,7 @@ class DocumentSyncTest extends TestCase
 
         $queries = [];
         DB::listen(function ($query) use (&$queries) {
-            $queries[] = $query->sql;
+            $queries[] = str_replace('`', '"', $query->sql);
         });
 
         $this->actingAs($user)
