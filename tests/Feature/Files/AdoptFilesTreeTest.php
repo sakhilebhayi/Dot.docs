@@ -160,7 +160,8 @@ class AdoptFilesTreeTest extends TestCase
 
         $this->legacyFolder($user, "Reports/2026\tQ1");
         $this->legacyFolder($user, '   ');
-        $this->legacyFolder($user, str_repeat('z', 300));
+        // Only SQLite could hold a name longer than its column allows.
+        $this->legacyFolder($user, str_repeat('z', DB::getDriverName() === 'sqlite' ? 300 : 255));
 
         $this->rename();
         $this->adoptAndDrop();

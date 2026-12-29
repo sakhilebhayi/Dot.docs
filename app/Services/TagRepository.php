@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Tag;
 use App\Models\User;
+use App\Support\TakeTurns;
 use Illuminate\Support\Collection;
 
 /**
@@ -19,20 +20,25 @@ class TagRepository
     {
         $name = trim($name);
 
-        $existing = Tag::where('name', $name)
-            ->when($teamId, fn ($q) => $q->where('team_id', $teamId))
-            ->when(! $teamId, fn ($q) => $q->whereNull('team_id')->where('owner_id', $user->id))
-            ->first();
+        $findOrCreate = function () use ($user, $teamId, $name): Tag {
+            $existing = Tag::where('name', $name)
+                ->when($teamId, fn ($q) => $q->where('team_id', $teamId))
+                ->when(! $teamId, fn ($q) => $q->whereNull('team_id')->where('owner_id', $user->id))
+                ->first();
 
-        if ($existing) {
-            return $existing;
-        }
+            if ($existing) {
+                return $existing;
+            }
 
-        return Tag::create([
-            'owner_id' => $user->id,
-            'team_id' => $teamId,
-            'name' => $name,
-        ]);
+            return Tag::create([
+                'owner_id' => $user->id,
+                'team_id' => $teamId,
+                'name' => $name,
+            ]);
+        };
+
+        // One tag of a name in a company (or for a person), also when two people type it at the same moment.
+        return $teamId ? TakeTurns::inBusiness($teamId, $findOrCreate) : TakeTurns::on($user, $findOrCreate);
     }
 
     /**

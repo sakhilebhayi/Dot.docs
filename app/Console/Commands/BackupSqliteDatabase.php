@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Support\BackupCipher;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Process;
 use PharData;
 use SQLite3;
 use Throwable;
@@ -12,9 +13,9 @@ use Throwable;
 /**
  * Nightly copy of the production SQLite file, same shape as Dot.Central's
  * central:backup-database: the SQLite online backup API gives a consistent
- * copy even with writers active, the newest N dated copies are kept, and
- * the command is a no-op on any other database driver. The copy lands in
- * storage/backups, outside the web root.
+ * copy even with writers active, and the newest N dated copies are kept. On
+ * MariaDB it is a checked dump made by scripts/deploy/mariadb-copy.php. The
+ * copy lands in storage/backups, outside the web root.
  *
  * EA-6 (enterprise audit O-01): every copy is checked with
  * PRAGMA integrity_check before it counts; the uploaded files
@@ -27,21 +28,13 @@ class BackupSqliteDatabase extends Command
 {
     protected $signature = 'doc:backup-database {--keep= : How many dated copies to keep (default config backup.keep)} {--no-files : Skip the uploads archive}';
 
-    protected $description = 'Copy the SQLite database to storage/backups with the SQLite online backup API, keeping the newest N copies.';
+    protected $description = 'Copy the database (SQLite or MariaDB) to storage/backups and check the copy, keeping the newest N copies.';
 
     public function handle(): int
     {
-        if (config('database.default') !== 'sqlite') {
-            $this->warn('Database connection is not sqlite; nothing to back up.');
+        $onMariaDb = in_array(config('database.connections.'.config('database.default').'.driver'), ['mysql', 'mariadb'], true);
 
-            return self::SUCCESS;
-        }
-
-        $source = (string) config('database.connections.sqlite.database');
-
-        if ($source === ':memory:' || ! is_file($source)) {
-            $this->warn("No SQLite file at {$source}; nothing to back up.");
-
+        if (! $onMariaDb && ! $this->hasSqliteFile()) {
             return self::SUCCESS;
         }
 
@@ -53,39 +46,9 @@ class BackupSqliteDatabase extends Command
             return self::FAILURE;
         }
 
-        $target = $directory.'/doc-'.now()->format('Y-m-d').'.sqlite';
+        $target = $onMariaDb ? $this->dumpMariaDb($directory) : $this->copySqlite($directory);
 
-        DB::connection('sqlite')->getPdo();
-
-        if (class_exists(SQLite3::class)) {
-            $from = new SQLite3($source, SQLITE3_OPEN_READONLY);
-            $to = new SQLite3($target);
-            $copied = $from->backup($to);
-            // The copy inherits WAL mode; make it one self-contained file.
-            $to->exec('PRAGMA journal_mode=DELETE');
-            $to->close();
-            $from->close();
-
-            if (! $copied) {
-                $this->error('SQLite backup API reported failure.');
-
-                return self::FAILURE;
-            }
-        } elseif (! copy($source, $target)) {
-            $this->error("Could not copy {$source} to {$target}.");
-
-            return self::FAILURE;
-        }
-
-        $check = $this->integrity($target);
-        // Opening the copy can leave SQLite's side files; it is a plain
-        // rollback-journal file by now, so they hold nothing.
-        @unlink($target.'-shm');
-        @unlink($target.'-wal');
-        if ($check !== 'ok') {
-            @unlink($target);
-            $this->error("The copy failed its integrity check ({$check}); it was removed.");
-
+        if ($target === null) {
             return self::FAILURE;
         }
 
@@ -127,6 +90,7 @@ class BackupSqliteDatabase extends Command
         $keep = (int) ($this->option('keep') ?: config('backup.keep')) ?: 14;
         $keep = max(1, $keep);
         $this->prune($directory, 'doc-*.sqlite*', $keep);
+        $this->prune($directory, 'doc-*.sql.gz*', $keep);
         $this->prune($directory, 'doc-files-*.tar.gz*', $keep);
 
         foreach ($written as $file) {
@@ -134,6 +98,93 @@ class BackupSqliteDatabase extends Command
         }
 
         return $archiveFailed ? self::FAILURE : self::SUCCESS;
+    }
+
+    private function hasSqliteFile(): bool
+    {
+        if (config('database.default') !== 'sqlite') {
+            $this->warn('Database connection is not sqlite; nothing to back up.');
+
+            return false;
+        }
+
+        $source = (string) config('database.connections.sqlite.database');
+
+        if ($source === ':memory:' || ! is_file($source)) {
+            $this->warn("No SQLite file at {$source}; nothing to back up.");
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /** The checked copy of the SQLite file, or null when it failed (and said why). */
+    private function copySqlite(string $directory): ?string
+    {
+        $source = (string) config('database.connections.sqlite.database');
+        $target = $directory.'/doc-'.now()->format('Y-m-d').'.sqlite';
+
+        DB::connection('sqlite')->getPdo();
+
+        if (class_exists(SQLite3::class)) {
+            $from = new SQLite3($source, SQLITE3_OPEN_READONLY);
+            $to = new SQLite3($target);
+            $copied = $from->backup($to);
+            // The copy inherits WAL mode; make it one self-contained file.
+            $to->exec('PRAGMA journal_mode=DELETE');
+            $to->close();
+            $from->close();
+
+            if (! $copied) {
+                $this->error('SQLite backup API reported failure.');
+
+                return null;
+            }
+        } elseif (! copy($source, $target)) {
+            $this->error("Could not copy {$source} to {$target}.");
+
+            return null;
+        }
+
+        $check = $this->integrity($target);
+        // Opening the copy can leave SQLite's side files; it is a plain
+        // rollback-journal file by now, so they hold nothing.
+        @unlink($target.'-shm');
+        @unlink($target.'-wal');
+        if ($check !== 'ok') {
+            @unlink($target);
+            $this->error("The copy failed its integrity check ({$check}); it was removed.");
+
+            return null;
+        }
+
+        return $target;
+    }
+
+    /**
+     * On MariaDB: a dump of the whole database, read back and checked for every table, by the same script a deploy uses. Null when it failed.
+     */
+    private function dumpMariaDb(string $directory): ?string
+    {
+        $target = $directory.'/doc-'.now()->format('Y-m-d').'.sql.gz';
+        $incoming = $target.'.incoming';
+        $settings = (array) config('database.connections.'.config('database.default'));
+
+        $made = Process::timeout(900)->env([
+            'DEPLOY_PATH' => base_path(), 'OUT' => $incoming, 'DB_CONNECTION' => 'mysql',
+            'DB_HOST' => (string) ($settings['host'] ?? ''), 'DB_PORT' => (string) ($settings['port'] ?? ''), 'DB_SOCKET' => (string) ($settings['unix_socket'] ?? ''),
+            'DB_DATABASE' => (string) ($settings['database'] ?? ''), 'DB_USERNAME' => (string) ($settings['username'] ?? ''), 'DB_PASSWORD' => (string) ($settings['password'] ?? ''),
+        ])->run([PHP_BINARY, base_path('scripts/deploy/mariadb-copy.php')]);
+
+        if ($made->failed() || ! is_file($incoming) || ! rename($incoming, $target)) {
+            @unlink($incoming);
+            $this->error('The copy of the MariaDB database failed: '.trim($made->errorOutput()));
+
+            return null;
+        }
+
+        return $target;
     }
 
     /** "ok", or what SQLite found wrong with the copy. */

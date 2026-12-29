@@ -2,7 +2,9 @@
 
 namespace App\Search;
 
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * The SQLite full-text index over documents (R2-5 / P-07): an FTS5 table, `documents_fts`, that indexes `title` and
@@ -16,12 +18,37 @@ use Illuminate\Support\Facades\DB;
  */
 class FullTextIndex
 {
+    /**
+     * On MariaDB: two FULLTEXT indexes, kept by the database itself. `title` has its own so that a word in a title can count ten times.
+     *
+     * @var array<string, list<string>>
+     */
+    public const ON_MARIADB = ['documents_fulltext' => ['title', 'search_text'], 'documents_title_fulltext' => ['title']];
+
+    /** Words MariaDB keeps out of a FULLTEXT index (its own list). A search for one of them reads the text instead. */
+    private const NOT_INDEXED = ['a', 'about', 'an', 'are', 'as', 'at', 'be', 'by', 'com', 'de', 'en', 'for', 'from', 'how', 'i', 'in', 'is', 'it', 'la', 'of',
+        'on', 'or', 'that', 'the', 'this', 'to', 'was', 'what', 'when', 'where', 'who', 'will', 'with', 'und', 'www'];
+
     public const TABLE = 'documents_fts';
 
     /** @var list<string> */
     public const TRIGGERS = ['documents_fts_ai', 'documents_fts_ad', 'documents_fts_au'];
 
     private ?bool $usable = null;
+
+    private ?bool $onMariaDb = null;
+
+    /** Whether searches can use the FULLTEXT indexes: MariaDB, both there, and not switched off (docs.fulltext). */
+    public function onMariaDb(): bool
+    {
+        return $this->onMariaDb ??= self::isMariaDb() && config('docs.fulltext', true)
+            && array_diff(array_keys(self::ON_MARIADB), Schema::getIndexListing('documents')) === [];
+    }
+
+    private static function isMariaDb(): bool
+    {
+        return in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true);
+    }
 
     /** Whether searches can use the index: SQLite, the table and all three triggers present. */
     public function usable(): bool
@@ -50,6 +77,7 @@ class FullTextIndex
     public function forget(): void
     {
         $this->usable = null;
+        $this->onMariaDb = null;
     }
 
     /**
@@ -58,6 +86,18 @@ class FullTextIndex
      */
     public function install(): bool
     {
+        if (self::isMariaDb()) {
+            // One statement each: the database makes one full-text index at a time.
+            foreach (self::ON_MARIADB as $name => $columns) {
+                if (! Schema::hasIndex('documents', $name)) {
+                    Schema::table('documents', fn (Blueprint $table) => $table->fullText($columns, $name));
+                }
+            }
+            $this->forget();
+
+            return true;
+        }
+
         if (DB::connection()->getDriverName() !== 'sqlite') {
             return false;
         }
@@ -124,6 +164,17 @@ class FullTextIndex
 
     public function uninstall(): void
     {
+        if (self::isMariaDb()) {
+            foreach (array_keys(self::ON_MARIADB) as $name) {
+                if (Schema::hasIndex('documents', $name)) {
+                    Schema::table('documents', fn (Blueprint $table) => $table->dropFullText($name));
+                }
+            }
+            $this->forget();
+
+            return;
+        }
+
         if (DB::connection()->getDriverName() !== 'sqlite') {
             return;
         }
@@ -143,10 +194,31 @@ class FullTextIndex
      */
     public static function matchQuery(string $query): ?string
     {
-        $words = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($query), -1, PREG_SPLIT_NO_EMPTY) ?: [];
-        $words = array_filter($words, fn (string $w) => mb_strlen($w) >= 2);
-        $words = array_slice(array_values(array_unique($words)), 0, 8);
+        $words = self::words($query);
 
         return $words === [] ? null : implode(' ', array_map(fn (string $w) => '"'.$w.'"*', $words));
+    }
+
+    /**
+     * The same words for MariaDB: those its index holds, and those it does not (its own list of small words, and words under three or over
+     * 84 letters), which are looked for in the text itself. Letters and digits only, so nothing typed is read as search syntax.
+     *
+     * @return array{0: list<string>, 1: list<string>}
+     */
+    public static function wordsOnMariaDb(string $query): array
+    {
+        $held = fn (string $w): bool => mb_strlen($w) >= 3 && mb_strlen($w) <= 84 && ! in_array($w, self::NOT_INDEXED, true);
+        $words = self::words($query);
+
+        return [array_values(array_filter($words, $held)), array_values(array_filter($words, fn (string $w): bool => ! $held($w)))];
+    }
+
+    /** @return list<string> */
+    private static function words(string $query): array
+    {
+        $words = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($query), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $words = array_filter($words, fn (string $w) => mb_strlen($w) >= 2);
+
+        return array_slice(array_values(array_unique($words)), 0, 8);
     }
 }

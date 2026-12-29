@@ -9,6 +9,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Services\InfoDot\CompanyCard;
 use App\Styles\StyleEngine;
+use App\Support\TakeTurns;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -168,32 +169,40 @@ class BrandKitManager extends Component
         }
 
         $team = $this->team();
-        $kit = BrandKit::firstOrNew(['team_id' => $team->id]);
-
         $replacedLogo = null;
+        $path = null;
         $logoFromInfoDot = false;
         if ($this->logo instanceof TemporaryUploadedFile) {
-            $replacedLogo = $kit->logo_path;
             $path = 'brand/'.$team->id.'/logo-'.Str::random(16).'.'.$this->logo->extension();
             Storage::disk(Brand::LOGO_DISK)->put($path, (string) file_get_contents($this->logo->getRealPath()));
-            $kit->logo_path = $path;
             $logoFromInfoDot = $this->logoFromInfoDot;
         }
 
-        $kit->fill([
-            'name' => trim($this->name),
-            'colours' => ['heading' => strtolower($this->headingColour), 'accent' => strtolower($this->accentColour)],
-            'fonts' => array_filter(['heading' => $this->headingFont, 'body' => $this->bodyFont]),
-            'contact' => array_filter([
-                'address' => trim($this->address), 'phone' => trim($this->phone),
-                'email' => trim($this->email), 'website' => trim($this->website),
-                'registration' => trim($this->registration), 'vat' => trim($this->vat),
-            ]),
-            'footer' => ['text' => trim($this->footerText)],
-            'disclaimer' => trim($this->disclaimer) ?: null,
-            'default_style_key' => $this->defaultStyle ?: null,
-            'letterhead' => ['show' => true],
-        ])->save();
+        // One brand for a company, also when two people save the first one at the same moment.
+        $kit = TakeTurns::inBusiness($team->id, function () use ($team, $path, &$replacedLogo): BrandKit {
+            $kit = BrandKit::firstOrNew(['team_id' => $team->id]);
+            if ($path !== null) {
+                $replacedLogo = $kit->logo_path;
+                $kit->logo_path = $path;
+            }
+
+            $kit->fill([
+                'name' => trim($this->name),
+                'colours' => ['heading' => strtolower($this->headingColour), 'accent' => strtolower($this->accentColour)],
+                'fonts' => array_filter(['heading' => $this->headingFont, 'body' => $this->bodyFont]),
+                'contact' => array_filter([
+                    'address' => trim($this->address), 'phone' => trim($this->phone),
+                    'email' => trim($this->email), 'website' => trim($this->website),
+                    'registration' => trim($this->registration), 'vat' => trim($this->vat),
+                ]),
+                'footer' => ['text' => trim($this->footerText)],
+                'disclaimer' => trim($this->disclaimer) ?: null,
+                'default_style_key' => $this->defaultStyle ?: null,
+                'letterhead' => ['show' => true],
+            ])->save();
+
+            return $kit;
+        });
 
         // Only once the kit points at the new logo: the old file goes, and so does Livewire's temporary copy.
         if ($this->logo instanceof TemporaryUploadedFile) {

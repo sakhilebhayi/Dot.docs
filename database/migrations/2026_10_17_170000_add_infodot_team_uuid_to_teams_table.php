@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -15,7 +16,7 @@ return new class extends Migration
     {
         if (Schema::hasTable('teams') && ! Schema::hasColumn('teams', 'infodot_team_uuid')) {
             Schema::table('teams', function (Blueprint $table) {
-                $table->string('infodot_team_uuid', 36)->nullable()->unique();
+                $table->string('infodot_team_uuid', 36)->nullable()->collation(in_array(DB::getDriverName(), ['mysql', 'mariadb'], true) ? 'utf8mb4_bin' : null)->unique();
             });
         }
     }

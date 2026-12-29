@@ -174,3 +174,15 @@ php artisan doc:vacuum --incremental
 ```
 
 It is not scheduled: the cron runs essential jobs only, and the file reuses its free pages anyway.
+
+## On MariaDB (not yet: production runs on SQLite)
+
+The same commands and times apply. The copies are called `doc-YYYY-MM-DD.sql.gz` and `predeploy-<time>-<commit>.sql.gz`, and each is read back and checked
+for every table when it is made.
+
+To put one back, with the site down (`php artisan down --retry=60`, then wait a minute as in section 2):
+
+1. `php artisan doc:restore-backup <file>` writes the readable copy to `storage/restore/`.
+2. Take a copy of what is there now: `php artisan doc:backup-database --no-files`, and rename it so that tonight's does not replace it.
+3. `gunzip -c storage/restore/<file>.sql.gz | mariadb <the database's name>` replaces every table with the copy's.
+4. `php artisan up`, then open a document and search for a word in it.

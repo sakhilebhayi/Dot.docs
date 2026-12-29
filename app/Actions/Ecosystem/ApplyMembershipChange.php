@@ -4,7 +4,7 @@ namespace App\Actions\Ecosystem;
 
 use App\Models\Team;
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
+use App\Support\TakeTurns;
 use Illuminate\Support\Facades\Log;
 use Laravel\Jetstream\Jetstream;
 
@@ -34,7 +34,7 @@ class ApplyMembershipChange
             return;
         }
 
-        DB::transaction(function () use ($team, $change) {
+        TakeTurns::on($team, function () use ($team, $change) {
             match ($change['event']) {
                 'member.removed' => $this->remove($team, $this->person($change)),
                 'member.role_changed' => $this->changeRole($team, $this->person($change), (string) ($change['role'] ?? '')),
@@ -47,7 +47,7 @@ class ApplyMembershipChange
     /** @param  array<string, mixed>  $change */
     private function person(array $change): ?User
     {
-        return filled($change['email'] ?? null) ? User::whereRaw('lower(email) = ?', [strtolower((string) $change['email'])])->first() : null;
+        return filled($change['email'] ?? null) ? User::whoHasTheAddress((string) $change['email']) : null;
     }
 
     private function remove(Team $team, ?User $user): void

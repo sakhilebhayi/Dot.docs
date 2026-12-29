@@ -22,6 +22,9 @@ class SqliteConcurrencyTest extends TestCase
 {
     public function test_concurrent_saves_from_separate_processes_never_fail_with_a_lock_error(): void
     {
+        if (DB::connection()->getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('SQLite only: tests/fixtures/docs-race.php does this on MariaDB.');
+        }
         $file = sys_get_temp_dir().'/doc-concurrency-'.uniqid().'.sqlite';
         touch($file);
 

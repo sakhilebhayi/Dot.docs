@@ -16,11 +16,11 @@ use App\Print\PageSetup;
 use App\Services\TagRepository;
 use App\Styles\StyleEngine;
 use App\Support\SignedIn;
+use App\Support\TakeTurns;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
@@ -330,7 +330,7 @@ class DocumentSettings extends Component
 
         $document = $this->document;
         $team = $document->team instanceof Team ? $document->team : null;
-        $newOwner = User::where('email', $this->transferEmail)->first();
+        $newOwner = User::whoHasTheAddress($this->transferEmail);
 
         if (! $team || ! $newOwner || ! $newOwner->belongsToTeam($team)) {
             throw ValidationException::withMessages([
@@ -347,7 +347,12 @@ class DocumentSettings extends Component
         $from = $document->owner_id;
         $previousOwner = User::find($from);
 
-        DB::transaction(function () use ($document, $newOwner, $previousOwner, $from) {
+        TakeTurns::fresh($document, function () use ($document, $newOwner, $previousOwner, $from) {
+            // Handed over on another screen since this page was opened: that decision stands.
+            if ($document->owner_id !== $from) {
+                throw ValidationException::withMessages(['transferEmail' => 'Somebody else handed this document over a moment ago.']);
+            }
+
             $document->forceFill(['owner_id' => $newOwner->id])->save();
 
             // Whoever owned it keeps editing it - also when an admin made the handover for them.

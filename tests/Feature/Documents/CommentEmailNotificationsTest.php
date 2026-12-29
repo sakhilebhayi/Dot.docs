@@ -250,7 +250,7 @@ class CommentEmailNotificationsTest extends TestCase
         $attacker = User::factory()->withPersonalTeam()->create([
             'name' => 'Dot.Doc Security: your account is locked. Verify now at [this link](https://evil.example/login)',
         ]);
-        $doc = app(DocumentStore::class)->create($attacker, str_repeat('Long title ', 30)."\r\nBcc: victim@example.com");
+        $doc = app(DocumentStore::class)->create($attacker, str_repeat('Long title ', 20)."\r\nBcc: victim@example.com");
         $comment = Comment::create(['document_id' => $doc->id, 'user_id' => $attacker->id, 'content' => 'hi']);
         $recipient = User::factory()->withPersonalTeam()->create();
 

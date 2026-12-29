@@ -25,6 +25,9 @@ class FullTextSearchTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        if (DB::connection()->getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('SQLite only: FullTextOnMariaDbTest is the one for MariaDB.');
+        }
         $this->seed(DocumentStyleSeeder::class);
         $this->user = User::factory()->withPersonalTeam()->create();
     }

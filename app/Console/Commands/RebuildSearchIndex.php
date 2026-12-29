@@ -15,7 +15,7 @@ class RebuildSearchIndex extends Command
     public function handle(FullTextIndex $index): int
     {
         if (! $index->install()) {
-            $this->warn('No full-text index on this database (not SQLite, or SQLite without FTS5): search uses LIKE.');
+            $this->warn('No full-text index on this database (neither MariaDB nor a SQLite with FTS5): search uses LIKE.');
 
             return self::SUCCESS;
         }

@@ -219,6 +219,9 @@ class DocumentVisibilityTest extends TestCase
      */
     private function plansWhile(callable $run): array
     {
+        if (DB::connection()->getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('The query plans are read the way SQLite writes them.');
+        }
         /** @var list<QueryExecuted> $seen */
         $seen = [];
         DB::listen(function (QueryExecuted $q) use (&$seen) {
@@ -296,6 +299,9 @@ class DocumentVisibilityTest extends TestCase
     /** The detector itself: the rule this replaced (owner OR collaborator OR team) does scan, so the assertion bites. */
     public function test_the_old_or_rule_would_have_scanned_every_document(): void
     {
+        if (DB::connection()->getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('The query plans are read the way SQLite writes them.');
+        }
         $plan = array_map(fn ($r) => (string) $r->detail, DB::select(
             'EXPLAIN QUERY PLAN select "id" from "documents" where ("owner_id" = ? or exists (select * from "document_collaborators" '
             .'where "documents"."id" = "document_collaborators"."document_id" and "user_id" = ?) or "team_id" = ?) '

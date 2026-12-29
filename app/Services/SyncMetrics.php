@@ -89,9 +89,11 @@ class SyncMetrics
         DB::table(self::TABLE)->upsert(
             $rows,
             ['document_id', 'user_id', 'day', 'kind'],
-            // Fixed names only (this table's column and the upsert's own `excluded` row), never input; unquoted, which
-            // SQLite and PostgreSQL both read, so the expression is one literal string.
-            ['count' => new Expression(self::TABLE.'.count + excluded.count')],
+            // Fixed names only (this table's column and the row the upsert brings), never input. MariaDB calls that row
+            // values(); SQLite and PostgreSQL call it `excluded`.
+            ['count' => new Expression(in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)
+                ? self::TABLE.'.count + values(count)'
+                : self::TABLE.'.count + excluded.count')],
         );
     }
 

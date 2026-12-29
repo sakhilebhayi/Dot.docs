@@ -5,6 +5,7 @@ namespace App\Livewire\Documents\Concerns;
 use App\Documents\DocumentStore;
 use App\Documents\Import\HtmlToJson;
 use App\Models\AiSuggestion;
+use App\Support\TakeTurns;
 use Illuminate\Support\Str;
 
 /**
@@ -24,12 +25,16 @@ trait ReviewsSuggestions
         // may be somebody else's save from a moment ago. The store keeps
         // that first (see DocumentStore::save()).
         $json = app(HtmlToJson::class)->convert($suggestion->suggestion_text);
-        $this->document = app(DocumentStore::class)->save($this->document, $json, $this->actor(), [
-            'version' => 'named',
-            'label' => 'Accepted suggestion',
-            'keepReplacedAs' => 'Before accepted suggestion',
-        ]);
-        $suggestion->update(['accepted_at' => now()]);
+        // Claimed and saved together: pressed on two screens, it is put in once.
+        $this->document = TakeTurns::again(function () use ($suggestion, $json) {
+            abort_if(AiSuggestion::whereKey($suggestion->id)->whereNull('accepted_at')->update(['accepted_at' => now()]) === 0, 404);
+
+            return app(DocumentStore::class)->save($this->document, $json, $this->actor(), [
+                'version' => 'named',
+                'label' => 'Accepted suggestion',
+                'keepReplacedAs' => 'Before accepted suggestion',
+            ]);
+        }, $this->document);
         $this->loadPendingSuggestions();
         $this->saved = true;
 
@@ -42,10 +47,8 @@ trait ReviewsSuggestions
     {
         $this->authorize('update', $this->document);
 
-        AiSuggestion::where('document_id', $this->document->id)
-            ->whereNull('accepted_at')
-            ->findOrFail($suggestionId)
-            ->delete();
+        // One statement: a suggestion accepted at this very moment stays on record.
+        abort_if(AiSuggestion::where('document_id', $this->document->id)->whereNull('accepted_at')->whereKey($suggestionId)->delete() === 0, 404);
 
         $this->loadPendingSuggestions();
     }

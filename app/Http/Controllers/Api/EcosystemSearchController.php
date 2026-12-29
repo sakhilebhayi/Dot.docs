@@ -39,7 +39,7 @@ class EcosystemSearchController extends Controller
         ['team_uuid' => $uuid, 'email' => $email, 'q' => $query] = $input->validated();
 
         $team = Team::where('infodot_team_uuid', $uuid)->first();
-        $user = User::whereRaw('lower(email) = ?', [strtolower($email)])->first();
+        $user = User::whoHasTheAddress($email);
 
         if (! $team || ! $user || ! $user->belongsToTeam($team)) {
             return response()->json(['results' => []]);

@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -16,7 +17,7 @@ return new class extends Migration
     {
         Schema::table('documents', function (Blueprint $table) {
             if (! Schema::hasColumn('documents', 'infodot_reference')) {
-                $table->string('infodot_reference', 32)->nullable();
+                $table->string('infodot_reference', 32)->nullable()->collation(in_array(DB::getDriverName(), ['mysql', 'mariadb'], true) ? 'utf8mb4_bin' : null);
             }
             if (! Schema::hasColumn('documents', 'infodot_resource_uuid')) {
                 $table->uuid('infodot_resource_uuid')->nullable();

@@ -26,7 +26,7 @@ class DocsProvisioner implements UserProvisioner
 
     public function findByEmail(string $email): ?Authenticatable
     {
-        return User::query()->whereRaw('lower(email) = ?', [mb_strtolower(trim($email))])->first();
+        return User::whoHasTheAddress($email);
     }
 
     public function uuidOf(Authenticatable $user): ?string

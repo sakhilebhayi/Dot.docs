@@ -36,7 +36,7 @@ class SyncQuietSessionTest extends TestCase
         $this->app['session']->forgetDrivers();
 
         DB::listen(function ($query): void {
-            if (preg_match('/^\s*(insert into|update)\s+"sessions"/i', $query->sql) === 1) {
+            if (preg_match('/^\s*(insert into|update)\s+["`]sessions["`]/i', $query->sql) === 1) {
                 $this->sessionWrites++;
             }
         });

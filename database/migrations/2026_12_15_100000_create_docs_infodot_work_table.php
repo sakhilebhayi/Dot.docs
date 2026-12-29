@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -19,7 +20,7 @@ return new class extends Migration
         Schema::create('docs_infodot_work', function (Blueprint $table) {
             $table->id();
             $table->foreignId('team_id')->constrained('teams')->cascadeOnDelete();
-            $table->string('source', 120)->unique();
+            $table->string('source', 120)->collation(in_array(DB::getDriverName(), ['mysql', 'mariadb'], true) ? 'utf8mb4_bin' : null)->unique();
             // Null once the document is gone for good (a binned document keeps its row: reported as cancelled).
             $table->foreignId('document_id')->nullable()->constrained('documents')->nullOnDelete();
             $table->string('link', 500)->nullable();

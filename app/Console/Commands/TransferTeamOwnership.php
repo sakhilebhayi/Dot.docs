@@ -28,7 +28,8 @@ class TransferTeamOwnership extends Command
     public function handle(AuditLogger $audit): int
     {
         $team = Team::find($this->argument('team'));
-        $newOwner = User::where('email', $this->argument('email'))->first();
+        $email = $this->argument('email');
+        $newOwner = User::whoHasTheAddress(is_string($email) ? $email : '');
 
         if (! $team instanceof Team || ! $newOwner instanceof User) {
             $this->error('No such team, or no account with that email.');

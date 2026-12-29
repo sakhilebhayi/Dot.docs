@@ -8,9 +8,9 @@ use App\Models\Document;
 use App\Models\Team;
 use App\Models\User;
 use App\Search\CompanyDocuments;
+use App\Support\TakeTurns;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -65,7 +65,11 @@ class Bin extends Component
 
         $wasPublic = (bool) $document->is_public;
 
-        DB::transaction(function () use ($document, $files, $user) {
+        TakeTurns::fresh($document, function () use ($document, $files, $user) {
+            if (! $document->trashed()) {
+                return; // restored on another screen a moment ago
+            }
+
             $document->restore();
             // Back as private: deleting took a published link down, and restoring must not quietly put it back up.
             if ($document->is_public) {

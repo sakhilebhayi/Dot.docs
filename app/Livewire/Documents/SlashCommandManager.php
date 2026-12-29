@@ -5,6 +5,8 @@ namespace App\Livewire\Documents;
 use App\Models\DocumentSlashCommand;
 use App\Support\SignedIn;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 
 class SlashCommandManager extends Component
@@ -68,11 +70,14 @@ class SlashCommandManager extends Component
             'share_with_team' => $this->shareWithTeam,
         ];
 
-        if ($this->editingId) {
-            $cmd = $this->ownedCommand($this->editingId);
-            $cmd?->update($data);
-        } else {
-            DocumentSlashCommand::create($data);
+        try {
+            if ($this->editingId) {
+                $this->ownedCommand($this->editingId)?->update($data);
+            } else {
+                DocumentSlashCommand::create($data);
+            }
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages(['name' => 'You already have a command with that name.']);
         }
 
         $this->resetForm();

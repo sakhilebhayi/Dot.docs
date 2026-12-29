@@ -16,6 +16,7 @@ class SchedulerProbeTest extends TestCase
 
     public function test_probe_is_ok_while_the_heartbeats_are_fresh_and_503_otherwise(): void
     {
+        config(['dot_cron.essential_only' => true, 'dot_cron.essential' => []]); // not about backups, which MariaDB expects
         Cache::forever(SchedulerProbeController::SCHEDULER_KEY, now()->subSeconds(40)->toIso8601String());
         Cache::forever(QueueHeartbeat::KEY, now()->subMinutes(4)->toIso8601String());
 
@@ -41,6 +42,7 @@ class SchedulerProbeTest extends TestCase
     /** R2-9 / E-02: an email given up on reaches the owner through the watchdog, not through the mail server. */
     public function test_an_email_given_up_on_in_the_last_hour_turns_the_probe_503(): void
     {
+        config(['dot_cron.essential_only' => true, 'dot_cron.essential' => []]); // not about backups, which MariaDB expects
         Cache::forever(SchedulerProbeController::SCHEDULER_KEY, now()->subSeconds(40)->toIso8601String());
         Cache::forever(QueueHeartbeat::KEY, now()->subMinutes(4)->toIso8601String());
         $this->get('/up/scheduler')->assertOk();

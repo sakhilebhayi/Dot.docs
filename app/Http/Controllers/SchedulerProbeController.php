@@ -95,9 +95,13 @@ class SchedulerProbeController extends Controller
         return true;
     }
 
-    /** Only a real SQLite file is backed up (BackupSqliteDatabase); anything else has nothing to be late with. */
+    /** MariaDB and a real SQLite file are backed up (BackupSqliteDatabase); anything else has nothing to be late with. */
     private function backupsExpected(): bool
     {
+        if (in_array(config('database.connections.'.config('database.default').'.driver'), ['mysql', 'mariadb'], true)) {
+            return true;
+        }
+
         $file = (string) config('database.connections.sqlite.database');
 
         return config('database.default') === 'sqlite' && $file !== ':memory:' && is_file($file);
@@ -106,7 +110,7 @@ class SchedulerProbeController extends Controller
     /** Seconds since the newest database backup was written, or null when there is none. */
     private function backupAge(): ?int
     {
-        $files = glob(storage_path('backups/doc-*.sqlite*')) ?: [];
+        $files = array_merge(glob(storage_path('backups/doc-*.sqlite*')) ?: [], glob(storage_path('backups/doc-*.sql.gz*')) ?: []);
         $newest = $files === [] ? null : max(array_map('filemtime', $files));
 
         return $newest === null ? null : max(0, time() - (int) $newest);
