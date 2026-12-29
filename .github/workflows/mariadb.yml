@@ -217,7 +217,7 @@ jobs:
           [ "$(grep -c '^CREATE TABLE' before.txt)" -ge 25 ]; [ "$(grep -c '^INSERT INTO' before.txt)" -ge 200 ]
           # The deploy's own steps, taken out of the deploy script, with the settings where the live site keeps them: in .env,
           # and in single quotes, as a move writes them.
-          mkdir -p site; sed -e '/^DB_/d' .env > site/.env; printf "DB_CONNECTION='mysql'\nDB_HOST=127.0.0.1\nDB_PORT=3306\nDB_USERNAME=root\nDB_PASSWORD=\nDB_DATABASE='dotdocs'\n" >> site/.env
+          mkdir -p site; sed -e '/^DB_/d' .env > site/.env; printf "DB_CONNECTION='mysql'\nDB_HOST='127.0.0.1'\nDB_PORT='3306'\nDB_USERNAME='root'\nDB_PASSWORD=''\nDB_DATABASE='dotdocs'\n" >> site/.env
           sed -e 's/^          //' .github/workflows/deploy.yml | awk '/^DB_FILE="database/ {on = 1} on {print} on && /^pre_deploy_copy$/ {exit}' > copy.sh
           [ "$(tail -1 copy.sh)" = pre_deploy_copy ]
           cat > try.sh <<'Q'
