@@ -346,10 +346,10 @@ class TemplateGallery extends Component
             ->when($this->activeCategory !== 'all', fn ($q) => $q->where('category', $this->activeCategory))
             ->when($words !== '', function (Builder $q) use ($words) {
                 foreach (preg_split('/\s+/', mb_substr($words, 0, 80)) ?: [] as $word) {
-                    $like = '%'.addcslashes(mb_strtolower($word), '%_\\').'%';
-                    $q->where(fn (Builder $w) => $w->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$like])
-                        ->orWhereRaw("LOWER(COALESCE(description, '')) LIKE ? ESCAPE '\\'", [$like])
-                        ->orWhereRaw("LOWER(category) LIKE ? ESCAPE '\\'", [$like]));
+                    $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($word)).'%';
+                    $q->where(fn (Builder $w) => $w->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereRaw("LOWER(COALESCE(description, '')) LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereRaw("LOWER(category) LIKE ? ESCAPE '!'", [$like]));
                 }
             })
             ->orderBy('is_global', 'desc')

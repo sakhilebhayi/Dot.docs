@@ -17,6 +17,8 @@ use App\Models\Team;
 use App\Models\User;
 use App\Services\WebhookService;
 use App\Styles\StyleEngine;
+use App\Support\TakeTurns;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -174,7 +176,7 @@ class DocumentStore
         // again under the lock and redone there only if they changed.
         $prepared = $this->derive($doc, $json);
 
-        $doc = DB::transaction(function () use ($doc, $json, $actor, $opts, $prepared) {
+        $doc = $this->retried($doc, function () use ($doc, $json, $actor, $opts, $prepared) {
             $stored = $this->lockStored($doc);
             $current = (int) $stored->version;
 
@@ -256,7 +258,7 @@ class DocumentStore
      */
     public function restyle(Document $doc, string $styleKey): Document
     {
-        $doc = DB::transaction(function () use ($doc, $styleKey) {
+        $doc = $this->retried($doc, function () use ($doc, $styleKey) {
             $stored = $this->lockStored($doc);
             $this->bringUpTo($doc, $stored);
 
@@ -272,6 +274,26 @@ class DocumentStore
         app(WebhookService::class)->queue($doc, 'on_save');
 
         return $doc;
+    }
+
+    /**
+     * A transaction that starts again when the database undid it because two changes blocked each other. The document then gets back what the
+     * caller had set on it: the values of the try that was undone must not count as saved.
+     *
+     * @param  Closure(): Document  $change
+     */
+    private function retried(Document $doc, Closure $change): Document
+    {
+        [$stored, $own, $try] = [$doc->getRawOriginal(), $doc->getAttributes(), 0];
+
+        return DB::transaction(function () use ($doc, $change, $stored, $own, &$try) {
+            if (++$try > 1) {
+                $doc->setRawAttributes($stored, true);
+                $doc->setRawAttributes($own);
+            }
+
+            return $change();
+        }, TakeTurns::TRIES);
     }
 
     /**

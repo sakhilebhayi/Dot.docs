@@ -31,6 +31,17 @@ class User extends Authenticatable
     use TwoFactorAuthenticatable;
 
     /**
+     * The person with this address, whatever capitals it was typed with. MariaDB reads é and e as the same letter, so what it finds is
+     * compared again here.
+     */
+    public static function whoHasTheAddress(string $email): ?self
+    {
+        $email = mb_strtolower(trim($email));
+
+        return self::query()->whereRaw('lower(email) = ?', [$email])->get()->first(fn (self $user): bool => mb_strtolower($user->email) === $email);
+    }
+
+    /**
      * The attributes that are mass assignable.
      *
      * @var list<string>

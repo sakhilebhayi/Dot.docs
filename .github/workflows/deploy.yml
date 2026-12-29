@@ -120,28 +120,54 @@ jobs:
           # untouched, if the copy cannot be made or fails its integrity check.
           # The newest five pre-deploy copies are kept (NOT encrypted: they never
           # leave this host; see docs/programme/RESTORE_RUNBOOK.md).
+          # On MariaDB the same: a dump of the whole database, read back and checked for every table, made with the
+          # script of the release that is about to be installed. A kind of database nobody copies here stops the
+          # deploy. Restore: docs/programme/RESTORE_RUNBOOK.md, "On MariaDB".
           DB_FILE="database/database.sqlite"
           PRE=""
-          if [ -f "$DB_FILE" ]; then
-            mkdir -p storage/backups
-            PRE="storage/backups/predeploy-$(date -u +%Y%m%dT%H%M%SZ)-${DEPLOY_SHA:0:9}.sqlite"
-            CHECK="$($PHP -r '
-              $from = new SQLite3($argv[1], SQLITE3_OPEN_READONLY);
-              $to = new SQLite3($argv[2]);
-              if (! $from->backup($to)) { echo "backup failed"; exit(1); }
-              $to->exec("PRAGMA journal_mode=DELETE");
-              echo (string) $to->querySingle("PRAGMA integrity_check");
-              $to->close(); $from->close();
-            ' "$DB_FILE" "$PRE" 2>&1 || true)"
-            rm -f "$PRE-shm" "$PRE-wal"
-            if [ "$CHECK" != "ok" ]; then
-              echo "::error::pre-deploy backup failed ($CHECK); nothing was changed"; rm -f "$PRE"; exit 1
-            fi
-            ls -1t storage/backups/predeploy-*.sqlite 2>/dev/null | tail -n +6 | xargs -r rm -f
-            echo "== Pre-deploy backup: $PRE ($(wc -c < "$PRE") bytes, integrity ok)"
-          else
-            echo "::warning::no $DB_FILE here; no pre-deploy backup taken"
-          fi
+          pre_deploy_copy() {
+            local DBDRIVER
+            DBDRIVER="$(grep -E '^DB_CONNECTION=' .env | tail -1 | cut -d= -f2- | tr -d "\"' \r" || true)"
+            case "${DBDRIVER:-sqlite}" in
+              sqlite)
+                if [ -f "$DB_FILE" ]; then
+                  mkdir -p storage/backups
+                  PRE="storage/backups/predeploy-$(date -u +%Y%m%dT%H%M%SZ)-${DEPLOY_SHA:0:9}.sqlite"
+                  CHECK="$($PHP -r '
+                    $from = new SQLite3($argv[1], SQLITE3_OPEN_READONLY);
+                    $to = new SQLite3($argv[2]);
+                    if (! $from->backup($to)) { echo "backup failed"; exit(1); }
+                    $to->exec("PRAGMA journal_mode=DELETE");
+                    echo (string) $to->querySingle("PRAGMA integrity_check");
+                    $to->close(); $from->close();
+                  ' "$DB_FILE" "$PRE" 2>&1 || true)"
+                  rm -f "$PRE-shm" "$PRE-wal"
+                  if [ "$CHECK" != "ok" ]; then
+                    echo "::error::pre-deploy backup failed ($CHECK); nothing was changed"; rm -f "$PRE"; exit 1
+                  fi
+                  ls -1t storage/backups/predeploy-*.sqlite 2>/dev/null | tail -n +6 | xargs -r rm -f
+                  echo "== Pre-deploy backup: $PRE ($(wc -c < "$PRE") bytes, integrity ok)"
+                else
+                  echo "::warning::no $DB_FILE here; no pre-deploy backup taken"
+                fi
+                ;;
+              mysql|mariadb)
+                mkdir -p storage/backups
+                PRE="storage/backups/predeploy-$(date -u +%Y%m%dT%H%M%SZ)-${DEPLOY_SHA:0:9}.sql.gz"
+                local COPIER TABLES
+                COPIER="$(mktemp)"
+                git show "$DEPLOY_SHA:scripts/deploy/mariadb-copy.php" > "$COPIER"
+                if ! TABLES="$(DEPLOY_PATH="$PWD" OUT="$PRE" $PHP "$COPIER")"; then
+                  rm -f "$COPIER" "$PRE"; echo "::error::pre-deploy backup failed; nothing was changed"; exit 1
+                fi
+                rm -f "$COPIER"
+                ls -1t storage/backups/predeploy-*.sql.gz 2>/dev/null | tail -n +6 | xargs -r rm -f
+                echo "== Pre-deploy backup: $PRE ($(wc -c < "$PRE") bytes, $TABLES tables)"
+                ;;
+              *) echo "::error::DB_CONNECTION is '$DBDRIVER': this deploy cannot copy that database; nothing was changed"; exit 1 ;;
+            esac
+          }
+          pre_deploy_copy
 
           # Document root already moved to <app>/public (the standard layout, S-2e in InfoDot's SECURITY_ASSESSMENT)?
           # Then the tracked root .htaccess (Require all denied, written for the flattened layout where the app folder

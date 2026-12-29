@@ -15,7 +15,7 @@ return new class extends Migration
             $table->id();
             $table->foreignId('document_id')->constrained()->cascadeOnDelete();
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
-            $table->text('suggestion_text');
+            $table->longText('suggestion_text');
             $table->timestamp('accepted_at')->nullable();
             $table->timestamp('created_at')->useCurrent();
         });

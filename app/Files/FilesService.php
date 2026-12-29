@@ -9,6 +9,7 @@ use App\Models\Files\Folder;
 use App\Models\Files\Obj;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\TakeTurns;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -178,9 +179,11 @@ class FilesService
     {
         Gate::forUser($actor)->authorize('create', [Obj::class, $parent]);
 
-        $name = UniqueName::for($parent, $this->cleanName($name));
+        $name = $this->cleanName($name);
 
-        return DB::transaction(function () use ($parent, $name) {
+        return TakeTurns::inBusiness($parent->team_id, function () use ($parent, $name) {
+            $this->stillThere($parent, 'name');
+            $name = UniqueName::for($parent, $name);
             $folder = Folder::create(['name' => $name, 'team_id' => $parent->team_id]);
 
             return Obj::create([
@@ -203,12 +206,14 @@ class FilesService
     {
         Gate::forUser($actor)->authorize('create', [Obj::class, $parent]);
 
-        $name = UniqueName::for($parent, $this->cleanName($name));
+        $name = $this->cleanName($name);
         $path = 'documents/'.$parent->team_id.'/'.Str::random(40).$this->extension($name);
 
         Storage::disk('files')->put($path, $contents);
 
-        return DB::transaction(function () use ($parent, $name, $path, $contents, $mime, $actor) {
+        return TakeTurns::inBusiness($parent->team_id, function () use ($parent, $name, $path, $contents, $mime, $actor) {
+            $this->stillThere($parent, 'name');
+            $name = UniqueName::for($parent, $name);
             $file = File::create([
                 'name' => $name,
                 'size' => strlen($contents),
@@ -243,24 +248,34 @@ class FilesService
      */
     public function registerDocument(Document $document, Obj $parent): Obj
     {
-        $node = $document->node()->first();
+        return TakeTurns::again(function () use ($document, $parent) {
+            // The folder can be deleted at this very moment. Then the document goes to the top of Files, where it can be found.
+            $folder = Obj::query()->lockForUpdate()->find($parent->id) ?? $this->root(Team::findOrFail($parent->team_id));
+            $node = $document->node()->first();
 
-        if ($node === null) {
-            try {
-                return DB::transaction(fn () => Obj::create([
-                    'objectable_type' => 'document',
-                    'objectable_id' => $document->id,
-                    'parent_id' => $parent->id,
-                    'team_id' => $parent->team_id,
-                ]));
-            } catch (UniqueConstraintViolationException $e) {
-                $node = $document->node()->first() ?? throw $e;
+            if ($node === null) {
+                try {
+                    // In its own transaction so that losing the race rolls back
+                    // to a savepoint instead of poisoning a caller's transaction
+                    // - DocumentStore::create() and `restored` both run inside
+                    // larger units of work.
+                    return DB::transaction(fn () => Obj::create([
+                        'objectable_type' => 'document',
+                        'objectable_id' => $document->id,
+                        'parent_id' => $folder->id,
+                        'team_id' => $folder->team_id,
+                    ]));
+                } catch (UniqueConstraintViolationException $e) {
+                    // Somebody filed it first (objects_objectable_unique). Their
+                    // node is the document's node; file it where we were asked to.
+                    $node = $document->node()->first() ?? throw $e;
+                }
             }
-        }
 
-        $node->update(['parent_id' => $parent->id, 'team_id' => $parent->team_id]);
+            $node->update(['parent_id' => $folder->id, 'team_id' => $folder->team_id]);
 
-        return $node;
+            return $node;
+        });
     }
 
     public function moveObject(Obj $obj, Obj $parent, User $actor): Obj
@@ -268,25 +283,32 @@ class FilesService
         Gate::forUser($actor)->authorize('move', $obj);
         Gate::forUser($actor)->authorize('create', [Obj::class, $parent]);
 
-        if ($obj->parent_id === null) {
-            throw ValidationException::withMessages(['object' => 'The team root cannot be moved.']);
-        }
+        // In turn with everything else that changes this business's folders: two folders moved into each other at the same moment would both
+        // be cut off from the rest.
+        return TakeTurns::inBusiness($obj->team_id, function () use ($obj, $parent) {
+            $this->stillThere($obj, 'object');
+            $this->stillThere($parent, 'object');
 
-        if (! $parent->isFolder()) {
-            throw ValidationException::withMessages(['object' => 'Things can only be filed inside a folder.']);
-        }
+            if ($obj->parent_id === null) {
+                throw ValidationException::withMessages(['object' => 'The team root cannot be moved.']);
+            }
 
-        if ($obj->team_id !== $parent->team_id) {
-            throw ValidationException::withMessages(['object' => 'That folder belongs to a different team.']);
-        }
+            if (! $parent->isFolder()) {
+                throw ValidationException::withMessages(['object' => 'Things can only be filed inside a folder.']);
+            }
 
-        if ($parent->id === $obj->id || in_array($parent->id, $obj->descendantIds(), true)) {
-            throw ValidationException::withMessages(['object' => 'A folder cannot be filed inside itself.']);
-        }
+            if ($obj->team_id !== $parent->team_id) {
+                throw ValidationException::withMessages(['object' => 'That folder belongs to a different team.']);
+            }
 
-        $obj->update(['parent_id' => $parent->id]);
+            if ($parent->id === $obj->id || in_array($parent->id, $obj->descendantIds(), true)) {
+                throw ValidationException::withMessages(['object' => 'A folder cannot be filed inside itself.']);
+            }
 
-        return $obj->refresh();
+            $obj->update(['parent_id' => $parent->id]);
+
+            return $obj->refresh();
+        });
     }
 
     public function renameObject(Obj $obj, string $name, User $actor): Obj
@@ -294,23 +316,27 @@ class FilesService
         Gate::forUser($actor)->authorize('rename', $obj);
 
         $name = $this->cleanName($name);
-        $objectable = $obj->objectable;
 
-        if ($objectable === null) {
-            throw ValidationException::withMessages(['name' => 'There is nothing here to rename.']);
-        }
+        return TakeTurns::inBusiness($obj->team_id, function () use ($obj, $name) {
+            $this->stillThere($obj, 'name');
+            $objectable = $obj->objectable;
 
-        $parent = $obj->parent;
-        if ($parent !== null) {
-            $name = UniqueName::for($parent, $name, $obj);
-        }
+            if ($objectable === null) {
+                throw ValidationException::withMessages(['name' => 'There is nothing here to rename.']);
+            }
 
-        // A document's title is not document CONTENT, so it is written
-        // directly rather than through DocumentStore - see .ai/rules/app.md,
-        // whose rule covers content/content_json/search_text/word_count/version.
-        $objectable->update([$objectable instanceof Document ? 'title' : 'name' => $name]);
+            $parent = $obj->parent;
+            if ($parent !== null) {
+                $name = UniqueName::for($parent, $name, $obj);
+            }
 
-        return $obj->refresh();
+            // A document's title is not document CONTENT, so it is written
+            // directly rather than through DocumentStore - see .ai/rules/app.md,
+            // whose rule covers content/content_json/search_text/word_count/version.
+            $objectable->update([$objectable instanceof Document ? 'title' : 'name' => $name]);
+
+            return $obj->refresh();
+        });
     }
 
     /**
@@ -327,19 +353,22 @@ class FilesService
     {
         Gate::forUser($actor)->authorize('delete', $obj);
 
-        if ($obj->parent_id === null) {
-            throw ValidationException::withMessages(['object' => 'The team root cannot be deleted.']);
-        }
+        TakeTurns::inBusiness($obj->team_id, function () use ($obj, $actor) {
+            // Held, so that nothing is filed in a folder while it goes.
+            $this->stillThere($obj, 'object');
 
-        $objectable = $obj->objectable;
+            if ($obj->parent_id === null) {
+                throw ValidationException::withMessages(['object' => 'The team root cannot be deleted.']);
+            }
 
-        if ($obj->isFolder() && $obj->children()->exists()) {
-            throw ValidationException::withMessages([
-                'object' => 'Empty the folder first — deleting it would take everything inside it too.',
-            ]);
-        }
+            $objectable = $obj->objectable;
 
-        DB::transaction(function () use ($obj, $objectable, $actor) {
+            if ($obj->isFolder() && $obj->children()->exists()) {
+                throw ValidationException::withMessages([
+                    'object' => 'Empty the folder first — deleting it would take everything inside it too.',
+                ]);
+            }
+
             if ($objectable instanceof Document) {
                 // Soft delete: the document survives in the bin (Documents\Bin),
                 // and a restore re-registers it under the team root.
@@ -378,6 +407,20 @@ class FilesService
         } catch (ValidationException) {
             return $fallback;
         }
+    }
+
+    /**
+     * Read again and held inside a turn: somebody else can have deleted or moved it since this page was opened.
+     *
+     * @throws ValidationException
+     */
+    private function stillThere(Obj $obj, string $field): void
+    {
+        if (Obj::query()->lockForUpdate()->find($obj->id) === null) {
+            throw ValidationException::withMessages([$field => 'It is no longer there: somebody deleted it a moment ago.']);
+        }
+
+        $obj->refresh();
     }
 
     /** @throws ValidationException */

@@ -90,10 +90,10 @@ class DocumentSearch
         }
 
         // Legacy rows (search_text IS NULL, none after `documents:migrate-to-json`) are matched by their HTML.
-        $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_strtolower($query)).'%';
+        $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($query)).'%';
         $q->orWhere(fn (Builder $legacy) => $legacy
             ->whereNull('documents.search_text')
-            ->whereRaw("LOWER(documents.content) LIKE ? ESCAPE '\\'", [$like]));
+            ->whereRaw("LOWER(documents.content) LIKE ? ESCAPE '!'", [$like]));
     }
 
     /** The generated tsvector column only exists on pgsql - the migration that adds it is guarded by the same check. */

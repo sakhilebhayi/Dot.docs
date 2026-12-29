@@ -10,6 +10,7 @@ use App\Models\Files\Obj;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\Account\AccountDeleted;
+use App\Support\TakeTurns;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -49,7 +50,11 @@ class DeleteUser implements DeletesUsers
     {
         $address = $user->email;
 
-        DB::transaction(function () use ($user) {
+        TakeTurns::on($user, function () use ($user) {
+            // The companies too, in the order of their number: nobody joins one, leaves one or is handed one meanwhile.
+            DB::table('teams')->whereIn('id', $user->allTeams()->pluck('id')->all())->orderBy('id')->lockForUpdate()->pluck('id');
+            $user->unsetRelation('teams')->unsetRelation('ownedTeams')->unsetRelation('currentTeam');
+
             // Inside the transaction, so an invitation accepted between the
             // check and the delete cannot have its team purged.
             $this->refuseWhileOwningASharedTeam($user);

@@ -5,7 +5,8 @@ namespace App\Actions\Ecosystem;
 use App\Exceptions\ClaimRequired;
 use App\Models\Team;
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
+use App\Support\TakeTurns;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -45,7 +46,7 @@ class ProvisionUserFromInfoDot
             return $linked;
         }
 
-        $user = User::query()->whereRaw('lower(email) = ?', [$email])->first();
+        $user = User::whoHasTheAddress($email);
 
         if ($user) {
             if ($user->infodot_user_uuid !== null && ($uuid === null || ! hash_equals($user->infodot_user_uuid, $uuid))) {
@@ -82,19 +83,24 @@ class ProvisionUserFromInfoDot
     /** A new, verified account with a random password and its personal team. */
     public function create(string $email, string $name, ?string $uuid): User
     {
-        return DB::transaction(function () use ($email, $name, $uuid) {
-            $user = new User(['name' => Str::limit($name, 255, ''), 'email' => $email, 'password' => Hash::make(Str::random(48))]);
-            $user->forceFill(['email_verified_at' => now(), 'infodot_user_uuid' => $uuid])->save();
+        try {
+            return TakeTurns::again(function () use ($email, $name, $uuid) {
+                $user = new User(['name' => Str::limit($name, 255, ''), 'email' => $email, 'password' => Hash::make(Str::random(48))]);
+                $user->forceFill(['email_verified_at' => now(), 'infodot_user_uuid' => $uuid])->save();
 
-            $team = Team::forceCreate([
-                'user_id' => $user->id,
-                'name' => explode(' ', $user->name, 2)[0]."'s Team",
-                'personal_team' => true,
-            ]);
-            $user->ownedTeams()->save($team);
-            $user->switchTeam($team);
+                $team = Team::forceCreate([
+                    'user_id' => $user->id,
+                    'name' => explode(' ', $user->name, 2)[0]."'s Team",
+                    'personal_team' => true,
+                ]);
+                $user->ownedTeams()->save($team);
+                $user->switchTeam($team);
 
-            return $user;
-        });
+                return $user;
+            });
+        } catch (UniqueConstraintViolationException $e) {
+            // The same person signed in on another screen at the same moment: one account. Only InfoDot's own id proves it is the same person.
+            return ($uuid !== null ? User::query()->where('infodot_user_uuid', $uuid)->first() : null) ?? throw $e;
+        }
     }
 }

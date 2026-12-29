@@ -48,4 +48,17 @@ return [
         'view_record_days' => (int) env('DOCS_AUDIT_VIEW_RECORD_DAYS', 365),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Full-text search on MariaDB
+    |--------------------------------------------------------------------------
+    |
+    | Off: search reads the text of the company's documents (LIKE) instead of
+    | the FULLTEXT indexes. MariaDB adds a document to them when it is saved
+    | for good, so tests that undo everything afterwards switch this off.
+    |
+    */
+
+    'fulltext' => (bool) env('DOCS_FULLTEXT', true),
+
 ];

@@ -12,6 +12,7 @@ use App\Models\DocsInfoDotWork;
 use App\Models\DocumentTemplate;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\TakeTurns;
 use Dot\Connect\Contracts\WorkReceiver;
 use Dot\Connect\Exceptions\ConnectUnavailable;
 use Dot\Connect\Hub\PersonContext;
@@ -20,7 +21,6 @@ use Dot\Connect\Work\WorkOrder;
 use Dot\Connect\Work\WorkReceipt;
 use Dot\Connect\Work\WorkRefused;
 use Illuminate\Database\UniqueConstraintViolationException;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -97,7 +97,7 @@ class DocsWorkReceiver implements WorkReceiver
         // person has seen them, and nobody sees this document being made. They stay as visible {{key}} placeholders,
         // as on Dot.Sheet's step path.
         try {
-            $work = DB::transaction(function () use ($order, $team, $owner, $template, $json) {
+            $work = TakeTurns::again(function () use ($order, $team, $owner, $template, $json) {
                 $attrs = ['team_id' => $team->id];
                 if ($template !== null) {
                     $attrs['style_key'] = $template->style_key ?: 'report';

@@ -12,11 +12,12 @@ use App\Notifications\Account\DocumentPublishedByAnother;
 use App\Notifications\Account\DocumentSharedBell;
 use App\Notifications\Account\DocumentSharedWithYou;
 use App\Support\SignedIn;
+use App\Support\TakeTurns;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
@@ -90,7 +91,7 @@ class ShareManager extends Component
         $notify = false;
         $settled = false;
 
-        DB::transaction(function () use ($accessRequest, $requester, $role, &$notify, &$settled) {
+        TakeTurns::again(function () use ($accessRequest, $requester, $role, &$notify, &$settled) {
             // Only the decision that closes it acts: a second sharer clicking at the same moment changes nothing.
             if (! $this->close($accessRequest, AccessRequest::GRANTED, $role)) {
                 return;
@@ -185,7 +186,13 @@ class ShareManager extends Component
             'slug.unique' => 'Somebody has already taken that address.',
         ]);
 
-        $this->document->update(['slug' => $this->slug !== '' ? $this->slug : null]);
+        try {
+            $this->document->update(['slug' => $this->slug !== '' ? $this->slug : null]);
+        } catch (UniqueConstraintViolationException) {
+            // Free when it was checked a moment ago, taken by the time it was saved.
+            $this->document->refresh();
+            throw ValidationException::withMessages(['slug' => 'Somebody has already taken that address.']);
+        }
         $this->document->refresh();
         $this->refreshPublishedLink();
         $this->auditShareChange(['slug' => $this->document->slug]);
@@ -237,7 +244,7 @@ class ShareManager extends Component
 
         $this->throttleShares();
 
-        $user = User::where('email', $this->inviteEmail)->first();
+        $user = User::whoHasTheAddress($this->inviteEmail);
 
         if (! $user instanceof User) {
             $this->inviteNotice = self::SHARED_NOTICE;

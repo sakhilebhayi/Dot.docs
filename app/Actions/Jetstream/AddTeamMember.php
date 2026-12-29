@@ -4,6 +4,7 @@ namespace App\Actions\Jetstream;
 
 use App\Models\Team;
 use App\Models\User;
+use App\Support\TakeTurns;
 use Closure;
 use Illuminate\Contracts\Validation\Rule;
 use Illuminate\Support\Facades\Gate;
@@ -21,17 +22,21 @@ class AddTeamMember implements AddsTeamMembers
      */
     public function add(User $user, Team $team, string $email, ?string $role = null): void
     {
-        Gate::forUser($user)->authorize('addTeamMember', $team);
+        // In turn with everybody else who joins or closes this company, and decided on how it is now: an invitation opened on two screens adds
+        // the person once, and nobody joins a company that was closed a moment ago (they are told it is not there).
+        $newTeamMember = TakeTurns::fresh($team, function () use ($user, $team, $email, $role): User {
+            Gate::forUser($user)->authorize('addTeamMember', $team);
 
-        $this->validate($team, $email, $role);
+            $this->validate($team, $email, $role);
 
-        $newTeamMember = Jetstream::findUserByEmailOrFail($email);
+            $newTeamMember = Jetstream::findUserByEmailOrFail($email);
 
-        AddingTeamMember::dispatch($team, $newTeamMember);
+            AddingTeamMember::dispatch($team, $newTeamMember);
 
-        $team->users()->attach(
-            $newTeamMember, ['role' => $role]
-        );
+            $team->users()->attach($newTeamMember, ['role' => $role]);
+
+            return $newTeamMember;
+        });
 
         TeamMemberAdded::dispatch($team, $newTeamMember);
     }

@@ -6,8 +6,8 @@ use App\Audit\AuditLogger;
 use App\Files\FilesService;
 use App\Models\Document;
 use App\Models\User;
+use App\Support\TakeTurns;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Brings back a personal document of a deleted account inside its 30 days
@@ -27,7 +27,8 @@ class RestoreDeletedAccountDocument extends Command
     public function handle(AuditLogger $audit, FilesService $files): int
     {
         $document = Document::onlyTrashed()->whereNull('owner_id')->where('uuid', $this->argument('uuid'))->first();
-        $owner = User::where('email', $this->argument('email'))->first();
+        $email = $this->argument('email');
+        $owner = User::whoHasTheAddress(is_string($email) ? $email : '');
 
         if (! $document instanceof Document) {
             $this->error('No deleted-account document with that uuid (already purged, or not from a deleted account).');
@@ -43,7 +44,7 @@ class RestoreDeletedAccountDocument extends Command
             return self::FAILURE;
         }
 
-        DB::transaction(function () use ($document, $owner, $home, $audit, $files) {
+        TakeTurns::fresh($document, function () use ($document, $owner, $home, $audit, $files) {
             $document->forceFill(['owner_id' => $owner->id, 'team_id' => $home->id])->saveQuietly();
             $document->restore();
             $files->registerDocument($document, $files->root($home));

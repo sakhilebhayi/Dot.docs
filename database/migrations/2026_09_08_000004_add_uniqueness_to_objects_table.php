@@ -29,8 +29,9 @@ use Illuminate\Support\Facades\Schema;
  * precedent (2026_09_07_000003) of a raw guarded statement, extended to
  * sqlite: the syntax is identical there, it is the driver the test suite
  * runs on, and a constraint nothing can exercise is a constraint nobody
- * finds out is wrong. MySQL has no partial indexes, so it keeps the PHP
- * check alone.
+ * finds out is wrong. MariaDB has no partial indexes: there a column of its
+ * own holds the team of a root and nothing for any other node, and that
+ * column is unique.
  *
  * Guarded on `objects` existing at all, like every migration in this set -
  * the tables are shared with Dot.Files and whichever app migrates first
@@ -43,6 +44,9 @@ return new class extends Migration
     private const OBJECTABLE_INDEX = 'objects_objectable_unique';
 
     private const ROOT_INDEX = 'objects_team_root_unique';
+
+    /** MariaDB only. */
+    private const ROOT_COLUMN = 'root_of_team';
 
     public function up(): void
     {
@@ -61,6 +65,12 @@ return new class extends Migration
                 'CREATE UNIQUE INDEX IF NOT EXISTS '.self::ROOT_INDEX.' ON objects (team_id)'
                 ." WHERE parent_id IS NULL AND objectable_type = 'folder'"
             );
+        } elseif ($this->isMariaDb() && ! Schema::hasColumn('objects', self::ROOT_COLUMN)) {
+            Schema::table('objects', function (Blueprint $table) {
+                $table->unsignedBigInteger(self::ROOT_COLUMN)->nullable()->invisible()
+                    ->virtualAs("if(parent_id is null and objectable_type = 'folder', team_id, null)");
+                $table->unique(self::ROOT_COLUMN, self::ROOT_INDEX);
+            });
         }
     }
 
@@ -72,6 +82,11 @@ return new class extends Migration
 
         if ($this->supportsPartialIndexes()) {
             DB::statement('DROP INDEX IF EXISTS '.self::ROOT_INDEX);
+        } elseif ($this->isMariaDb() && Schema::hasColumn('objects', self::ROOT_COLUMN)) {
+            Schema::table('objects', function (Blueprint $table) {
+                $table->dropUnique(self::ROOT_INDEX);
+                $table->dropColumn(self::ROOT_COLUMN);
+            });
         }
 
         if (Schema::hasIndex('objects', self::OBJECTABLE_INDEX)) {
@@ -79,6 +94,11 @@ return new class extends Migration
                 $table->dropUnique(self::OBJECTABLE_INDEX);
             });
         }
+    }
+
+    private function isMariaDb(): bool
+    {
+        return in_array(DB::getDriverName(), ['mysql', 'mariadb'], true);
     }
 
     private function supportsPartialIndexes(): bool

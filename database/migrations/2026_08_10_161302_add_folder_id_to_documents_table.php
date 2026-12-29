@@ -45,7 +45,11 @@ return new class extends Migration
         }
 
         Schema::table('documents', function (Blueprint $table) {
-            $table->dropConstrainedForeignId('folder_id');
+            // 2026_09_08_000003, undone before this, puts the column back without its reference.
+            if (collect(Schema::getForeignKeys('documents'))->contains(fn (array $key): bool => $key['columns'] === ['folder_id'])) {
+                $table->dropForeign(['folder_id']);
+            }
+            $table->dropColumn('folder_id');
         });
     }
 };

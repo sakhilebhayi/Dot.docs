@@ -8,7 +8,7 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 
 /**
- * What "this document matches these words" means on SQLite, for both searches (the documents page, DocumentSearch,
+ * What "this document matches these words" means on SQLite and on MariaDB, for both searches (the documents page, DocumentSearch,
  * and the header, CompanyDocuments) - R2-5 / P-07.
  *
  * The title still matches any part of a word (titles are short and every list already reads them). The body is
@@ -28,10 +28,27 @@ class TextMatch
      */
     public function apply(Builder $q, string $query, ?Builder $within = null): void
     {
-        $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_strtolower(trim($query))).'%';
+        $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower(trim($query))).'%';
         $match = FullTextIndex::matchQuery($query);
 
-        $q->whereRaw("LOWER(documents.title) LIKE ? ESCAPE '\\'", [$like]);
+        $q->whereRaw("LOWER(documents.title) LIKE ? ESCAPE '!'", [$like]);
+
+        if ($this->index->onMariaDb()) {
+            // The query itself is already narrowed to the company (DocumentSearch::constrain()), so $within adds nothing here.
+            [$held, $others] = FullTextIndex::wordsOnMariaDb($query);
+            if ($held !== [] || $others !== []) {
+                $q->orWhere(function (Builder $every) use ($held, $others): void {
+                    if ($held !== []) {
+                        $every->whereRaw('match(documents.title, documents.search_text) against (? in boolean mode)', [implode(' ', array_map(fn (string $w): string => "+{$w}*", $held))]);
+                    }
+                    foreach ($others as $word) {
+                        $every->whereRaw("concat_ws(' ', documents.title, documents.search_text) regexp ?", ['\\b'.$word]);
+                    }
+                });
+            }
+
+            return;
+        }
 
         if ($this->index->usable()) {
             if ($match !== null) {
@@ -41,7 +58,7 @@ class TextMatch
             return;
         }
 
-        $q->orWhereRaw("LOWER(documents.search_text) LIKE ? ESCAPE '\\'", [$like]);
+        $q->orWhereRaw("LOWER(documents.search_text) LIKE ? ESCAPE '!'", [$like]);
     }
 
     /**
@@ -64,6 +81,12 @@ class TextMatch
     public function orderByRelevance(Builder $q, string $query, ?Builder $within = null): void
     {
         $match = FullTextIndex::matchQuery($query);
+
+        // The same weights on MariaDB, with its own way to score.
+        if ($this->index->onMariaDb() && ($held = FullTextIndex::wordsOnMariaDb($query)[0]) !== []) {
+            $words = implode(' ', array_map(fn (string $w): string => $w.'*', $held));
+            $q->orderByRaw('10 * match(documents.title) against (? in boolean mode) + match(documents.title, documents.search_text) against (? in boolean mode) desc', [$words, $words]);
+        }
 
         if ($match !== null && $this->index->usable()) {
             $table = FullTextIndex::TABLE;
