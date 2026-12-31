@@ -8,6 +8,12 @@
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Dot.docs — Real-time collaborative documents</title>
         <meta name="description" content="Write together in real time with live cursors, threaded comments, full version history, and an AI writing assistant. Export to PDF, Word, or Markdown when you're done.">
+        <meta property="og:type" content="website">
+        <meta property="og:site_name" content="Dot.docs">
+        <meta property="og:title" content="Dot.docs: write together in real time">
+        <meta property="og:description" content="Write together in real time with live cursors, threaded comments, full version history, and an AI writing assistant. Export to PDF, Word, or Markdown when you're done.">
+        <meta property="og:url" content="{{ url('/') }}">
+        @include('partials.share-image')
 
         <!-- Favicon -->
         <link rel="icon" type="image/png" sizes="32x32" href="{{ asset('favicon-32x32.png') }}">
